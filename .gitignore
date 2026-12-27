@@ -1,0 +1,6 @@
+*.bin
+/build-off/
+/build/
+/build-test1/
+/build-test2/
+/work/

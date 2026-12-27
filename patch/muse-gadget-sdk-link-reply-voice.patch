@@ -1,0 +1,401 @@
+diff --git a/esp32/components/muse/CMakeLists.txt b/esp32/components/muse/CMakeLists.txt
+index a23f684..756ad12 100644
+--- a/esp32/components/muse/CMakeLists.txt
++++ b/esp32/components/muse/CMakeLists.txt
+@@ -432,6 +432,14 @@ if(IDF_TARGET STREQUAL "esp32s31")
+ endif()
+ list(APPEND muse_priv_requires muse_wakeword)   # registers empty unless MUSE_WAKEWORD_ENABLE
+ 
++if(CONFIG_MUSE_LINK_REPLY_VOICE)
++    # Replies in Muse's voice on a board without PSRAM; pvmp3/ is OpenCORE's decoder (scripts/fetch_decoder.sh).
++    file(GLOB muse_pvmp3_srcs "${CMAKE_CURRENT_LIST_DIR}/reply_voice/pvmp3/*.cpp")
++    list(APPEND srcs "reply_voice/muse_reply_voice.c" "reply_voice/muse_tidy.c" "reply_voice/muse_mp3s.cpp"
++         "reply_voice/muse_pvmp3.cpp"
++         ${muse_pvmp3_srcs})
++endif()
++
+ idf_component_register(
+     SRCS ${srcs}
+     INCLUDE_DIRS "."
+@@ -442,6 +450,12 @@ idf_component_register(
+     PRIV_REQUIRES ${muse_priv_requires}
+ )
+ 
++if(CONFIG_MUSE_LINK_REPLY_VOICE)
++    set_source_files_properties("reply_voice/muse_mp3s.cpp" PROPERTIES COMPILE_OPTIONS "-O2")
++    set_source_files_properties("reply_voice/muse_pvmp3.cpp" ${muse_pvmp3_srcs} PROPERTIES
++        COMPILE_OPTIONS "-O2;-w;-I${CMAKE_CURRENT_LIST_DIR}/reply_voice/pvmp3")
++endif()
++
+ if(CONFIG_MUSE_BOARD_WXM_WG1200)
+     target_link_options(${COMPONENT_LIB} INTERFACE
+         "-Wl,--wrap=nvs_flash_init"
+diff --git a/esp32/components/muse/Kconfig b/esp32/components/muse/Kconfig
+index 2832adf..9015560 100644
+--- a/esp32/components/muse/Kconfig
++++ b/esp32/components/muse/Kconfig
+@@ -922,6 +922,28 @@ menu "Muse"
+             them. Needs PSRAM. Without it, voice notes go over Home Link's own
+             session to its paired VM and replies are shown as text.
+ 
++    config MUSE_LINK_REPLY_VOICE
++        bool "Say replies in Muse's voice over Home Link's session"
++        depends on MUSE_ENABLED && !MUSE_VOICE_SESSION
++        default n
++        help
++            For boards without PSRAM. Voice notes ask for a spoken reply, and
++            each finished message's MP3 (GET /api/voice/tts-stream) is
++            decoded as it plays: 21 to 46 KB of heap while it's said, none
++            otherwise. With the speaker off, too little memory or no speech
++            from the server, replies are text as without this. The endpoint
++            is Muse's own, and may change or end without notice.
++
++    config MUSE_LINK_SPLIT_HEAP
++        int "Test only: split the free memory as a bad reconnect does"
++        depends on MUSE_LINK_REPLY_VOICE
++        range 0 2
++        default 0
++        help
++            0, for every build but a test's, leaves all of it out. 1 splits it
++            in the first session, for reply_voice/muse_tidy.c to mend. 2 does
++            in every session and mends none, to hear replies said in it.
++
+     config MUSE_DICTATION_FIELD
+         bool "Dictation into a text field"
+         depends on MUSE_VOICE_SESSION
+diff --git a/esp32/components/muse/muse_chat_link.c b/esp32/components/muse/muse_chat_link.c
+index 18f04f3..e4e7b41 100644
+--- a/esp32/components/muse/muse_chat_link.c
++++ b/esp32/components/muse/muse_chat_link.c
+@@ -43,6 +43,11 @@
+ 
+ #include "muse_link.h"
+ #include "muse_wifi.h"
++#if CONFIG_MUSE_LINK_REPLY_VOICE
++#include "reply_voice/muse_reply_voice.h"
++#include "reply_voice/muse_tidy.h"
++void noise_ctrl_log_sending(void);   /* main/noise_control.cpp */
++#endif
+ #if CONFIG_MUSE_BOARD_SENSECAP_WATCHER
+ #include "muse_review.h"
+ #endif
+@@ -228,6 +233,12 @@ static struct {
+     char error[EV_TEXT];                /* why the turn failed, repeated at the release */
+     char text[TEXT_MAX];
+     char shown[EV_TEXT];
++#if CONFIG_MUSE_LINK_REPLY_VOICE
++    bool voice;                         /* asked for with speech */
++    int64_t t_hold;                     /* when the first text came, while it waits for its speech */
++    bool saying;                        /* seen[said - 1] is being said */
++    unsigned said;                      /* shown messages whose turn to be said has come, the oldest first */
++#endif
+ #if CONFIG_MUSE_BOARD_SENSECAP_WATCHER
+     uint32_t review;                    /* this turn's identity for reply review */
+ #endif
+@@ -1061,6 +1072,9 @@ static void emit(muse_chat_ev_t type, const char *text)
+ 
+ static void end_turn(void)
+ {
++#if CONFIG_MUSE_LINK_REPLY_VOICE
++    muse_reply_voice_stop();
++#endif
+     drop(RX_NOTE);
+     drop(RX_SUB);
+     free(s_turn.stage);
+@@ -1072,6 +1086,9 @@ static void end_turn(void)
+ 
+ static void fail(const char *why)
+ {
++#if CONFIG_MUSE_LINK_REPLY_VOICE
++    noise_ctrl_log_sending();
++#endif
+     ESP_LOGW(TAG, "turn failed: %s", why);
+     end_turn();
+     strlcpy(s_turn.error, why, sizeof(s_turn.error));
+@@ -1142,6 +1159,41 @@ static void on_ack(void)
+ 
+ static size_t read_at(int64_t now);
+ 
++#if CONFIG_MUSE_LINK_REPLY_VOICE
++#define TEXT_HOLD_US 2000000
++
++/* Where message k's own text starts, after its separator. */
++static size_t text_from(unsigned k)
++{
++    return s_turn.seen_from[k] + (s_turn.seen_from[k] ? 1 : 0);
++}
++
++/* The speech of the message being said is over, or is ended here: reading carries on from where it got. */
++static void said_so_far(void)
++{
++    if (!s_turn.saying) return;
++    int64_t now = esp_timer_get_time();
++    size_t at = read_at(now);
++    muse_reply_voice_stop();
++    s_turn.saying = false;
++    s_turn.t_show = now - ((int64_t)at * 1000000 + READ_CHARS_PER_S - 1) / READ_CHARS_PER_S;
++}
++
++/* Says the shown messages one after another. True while there's one being said. */
++static bool say_next(void)
++{
++    if (!s_turn.voice) return false;
++    for (;;) {
++        if (s_turn.saying && muse_reply_voice_busy()) return true;
++        said_so_far();
++        if (s_turn.said >= s_turn.seen_count) return false;
++        unsigned k = s_turn.said++;
++        size_t from = text_from(k), to = s_turn.seen_to[k];
++        if (from < to) s_turn.saying = muse_reply_voice_start(s_turn.seen[k], s_turn.text + from, to - from);
++    }
++}
++#endif
++
+ /* The reply's text from `from` to `to` became `add` bytes: reading carries on at the same text when what changed was
+  * behind it, and goes back to read a correction it had passed (READ_CHARS_PER_S, from the start of what changed). */
+ static void text_moved(size_t from, size_t to, size_t add)
+@@ -1157,6 +1209,10 @@ static void text_moved(size_t from, size_t to, size_t add)
+ /* Shown message k's text leaves the reply, with its separator, and the message is forgotten. */
+ static void forget_seen(unsigned k)
+ {
++#if CONFIG_MUSE_LINK_REPLY_VOICE
++    if (k + 1 == s_turn.said) said_so_far();   /* taken back as it's said */
++    if (k < s_turn.said) s_turn.said--;
++#endif
+     size_t len = strlen(s_turn.text), from = s_turn.seen_from[k], to = s_turn.seen_to[k];
+     if (from > to || to > len) from = to = len;   /* no span it can find: nothing of the reply goes */
+     if (!from && to < len && s_turn.text[to] == ' ') to++;   /* first: the next one's separator goes instead */
+@@ -1301,6 +1357,9 @@ static void on_row(row_t *r)
+         ESP_LOGI(TAG, "reply after %.2fs: %.80s", (esp_timer_get_time() - s_turn.t_end) / 1e6, r->text);
+         if (!s_turn.replied || s_turn.quiet) {
+             s_turn.t_show = esp_timer_get_time();   /* the reading clock starts at the first text shown */
++#if CONFIG_MUSE_LINK_REPLY_VOICE
++            s_turn.t_hold = s_turn.t_show;
++#endif
+         }
+         s_turn.replied = true;
+         s_turn.quiet = false;
+@@ -1331,6 +1390,13 @@ static void subscription_error(int status)
+ /* How far through the reply reading has got. */
+ static size_t read_at(int64_t now)
+ {
++#if CONFIG_MUSE_LINK_REPLY_VOICE
++    if (s_turn.saying) {   /* as far as the speech has got */
++        unsigned k = s_turn.said - 1;
++        size_t at = text_from(k) + muse_reply_voice_at();
++        return at < s_turn.seen_to[k] ? at : s_turn.seen_to[k];
++    }
++#endif
+     return (size_t)((now - s_turn.t_show) * READ_CHARS_PER_S / 1000000);
+ }
+ 
+@@ -1403,6 +1469,16 @@ static void pump(void)
+         return;
+     }
+     if (s_turn.replied) {
++#if CONFIG_MUSE_LINK_REPLY_VOICE
++        if (say_next()) {
++            /* The text waits for the first of the speech, so both come together, but not for long. Then the caption keeps
++             * up with the speech; the turn isn't over. */
++            if (muse_reply_voice_started() || now - s_turn.t_hold > TEXT_HOLD_US) s_turn.t_hold = 0;
++            if (!s_turn.t_hold) scroll(now);
++            return;
++        }
++        s_turn.t_hold = 0;
++#endif
+         if (scroll(now) && now - s_turn.t_reply > SETTLE_US) {
+             end_turn();
+             emit(MUSE_CHAT_EV_DONE, NULL);
+@@ -1435,6 +1511,11 @@ void muse_chat_status(muse_chat_status_t *out)
+     } else if (muse_link_req_ready()) {
+         out->state = MUSE_CHAT_REACHABLE;
+         strlcpy(out->detail, "Through Home Link, text replies", sizeof(out->detail));
++#if CONFIG_MUSE_LINK_REPLY_VOICE
++    } else if (muse_asleep()) {
++        out->state = MUSE_CHAT_UNREACHABLE;
++        strlcpy(out->detail, "Open the Muse app", sizeof(out->detail));
++#endif
+     } else {
+         out->state = MUSE_CHAT_TESTING;
+         strlcpy(out->detail, "Connecting...", sizeof(out->detail));
+@@ -1508,8 +1589,23 @@ void muse_chat_turn_begin(void)
+         fail("OUT OF MEMORY");
+         return;
+     }
++#if CONFIG_MUSE_LINK_REPLY_VOICE
++    char head[MUSE_NOTE_HEAD_MAX + 1];   /* names the node (muse_chat_priv.h); 1 more for "voice" */
++    size_t head_len = muse_note_head(head, MUSE_NOTE_HEAD_MAX, muse_chat_node_id());
++    /* Only a reply asked for as voice has speech. */
++    static const char text_reply[] = "\"output_modality\":\"text\"";
++    char *mode = head_len && muse_reply_voice_wanted() ? strstr(head, text_reply) : NULL;
++    if (mode) {
++        mode += sizeof(text_reply) - sizeof("text\"");
++        memmove(mode + 5, mode + 4, strlen(mode + 4) + 1);
++        memcpy(mode, "voice", 5);
++        head_len++;
++        s_turn.voice = true;
++    }
++#else
+     char head[MUSE_NOTE_HEAD_MAX];   /* names the node (muse_chat_priv.h) */
+     size_t head_len = muse_note_head(head, sizeof(head), muse_chat_node_id());
++#endif
+     if (!head_len || !request(RX_NOTE, "POST", "/chat/stream", true, false)
+         || !muse_link_req_send(s_stream[RX_NOTE], head, head_len, false, SEND_WAIT_MS)) {
+         fail("CAN'T REACH MUSE");
+@@ -1616,8 +1712,13 @@ float muse_turn_progress(size_t played, int *message)
+ 
+ size_t muse_chat_turn_read(int16_t *pcm, size_t frames, int wait_ms)
+ {
++#if CONFIG_MUSE_LINK_REPLY_VOICE
++    size_t n = s_turn.saying ? muse_reply_voice_read(pcm, frames) : 0;
++    if (n) return n;
++#else
+     (void)pcm;
+     (void)frames;
++#endif
+     if (wait_ms > 0) {
+         vTaskDelay(pdMS_TO_TICKS(wait_ms) ? pdMS_TO_TICKS(wait_ms) : 1);
+     }
+diff --git a/esp32/components/muse/muse_ui.c b/esp32/components/muse/muse_ui.c
+index 03eab01..8a80b67 100644
+--- a/esp32/components/muse/muse_ui.c
++++ b/esp32/components/muse/muse_ui.c
+@@ -1545,6 +1545,18 @@ static const lv_font_t *latin_caption_font(void)
+ }
+ #endif
+ 
++#if CONFIG_MUSE_LINK_REPLY_VOICE && CONFIG_MUSE_CJK_FONT && !CONFIG_MUSE_CJK_FONT_24
++/* unscii-16's letters stand 2 px over the line's bottom, their baseline by its metrics, and CJK 2 px under it: among
++ * CJK they looked raised. The baseline goes up 3 px, for CJK, and they stay where they were. */
++#define CJK_RAISE 3
++static bool level_glyph(const lv_font_t *font, lv_font_glyph_dsc_t *g, uint32_t letter, uint32_t next)
++{
++    if (!lv_font_get_glyph_dsc_fmt_txt(font, g, letter, next)) return false;
++    g->ofs_y -= CJK_RAISE;
++    return true;
++}
++#endif
++
+ /* unscii-16 for captions and replies; with CONFIG_MUSE_CJK_FONT, a copy that
+  * falls back to Unifont's 16x16 CJK, the same cell, for what unscii lacks.
+  * With CONFIG_MUSE_CJK_FONT_24, Noto Sans KR at 24 px is the caption font
+@@ -1571,6 +1583,10 @@ static const lv_font_t *caption_font(void)
+     static lv_font_t font;
+     if (!font.get_glyph_dsc) {
+         font = lv_font_unscii_16;
++#ifdef CJK_RAISE
++        font.get_glyph_dsc = level_glyph;
++        font.base_line += CJK_RAISE;
++#endif
+ #if CONFIG_MUSE_EMOJI
+         font.fallback = &muse_font_emoji_16;
+ #endif
+@@ -4112,7 +4128,11 @@ static void update_chrome(float now)
+         } else if (h.state != MUSE_CHAT_TESTING) {
+             s_vm_unreachable = false;
+         }
++#if CONFIG_MUSE_LINK_REPLY_VOICE
++        if (s_vm_unreachable) s_idle_name = "Open Muse app";   /* nothing here can wake it: /vm/wake refuses a device's token */
++#else
+         if (s_vm_unreachable) s_idle_name = "Can't reach Muse";
++#endif
+     } else {
+         s_vm_unreachable = false;
+     }
+diff --git a/esp32/main/app.c b/esp32/main/app.c
+index 5afe283..745a9d0 100644
+--- a/esp32/main/app.c
++++ b/esp32/main/app.c
+@@ -2841,6 +2841,10 @@ typedef struct {
+ // changed holds nothing off. Each hold is one VM's, kept while the session
+ // moves to another and back.
+ static atomic_bool s_vm_wake_pending = ATOMIC_VAR_INIT(false);
++#if CONFIG_MUSE_LINK_REPLY_VOICE
++bool vm_wake_pending(void);   // for noise_control.cpp
++bool vm_wake_pending(void) { return atomic_load(&s_vm_wake_pending); }
++#endif
+ static int64_t s_vm_wake_due_us;   // no wake of any VM before (the floor)
+ static vm_wake_hold_t s_vm_wake_holds[VM_WAKE_VMS];
+ static unsigned s_vm_wake_for_setup;   // the pairing the floor and the holds are for
+diff --git a/esp32/main/noise_control.cpp b/esp32/main/noise_control.cpp
+index e6b6bd5..a6834f0 100644
+--- a/esp32/main/noise_control.cpp
++++ b/esp32/main/noise_control.cpp
+@@ -79,6 +79,10 @@ extern "C" {
+ #if CONFIG_MUSE_ENABLED
+ extern "C" {
+ #include "muse_state.h"
++#if CONFIG_MUSE_LINK_REPLY_VOICE
++#include "reply_voice/muse_tidy.h"
++bool vm_wake_pending(void);   // app.c
++#endif
+ }
+ #endif
+ }
+@@ -1972,6 +1976,17 @@ static bool req_init(void) {
+     s_req_q = q;
+     return true;
+ }
++#if CONFIG_MUSE_LINK_REPLY_VOICE
++extern "C" void noise_ctrl_log_sending(void) {   // for muse_chat_link.c: what sending waits for, as a turn fails
++    size_t dma = 0;
++    noise_tx_has_dma_headroom(&dma);
++    ESP_LOGW(TAG, "sending: free %u, for DMA %u (needs %u), largest %u; %u of %u requests queued, %d bytes; session %s",
++             (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)dma, (unsigned)NOISE_TX_DMA_RESERVE_BYTES,
++             (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT),
++             s_req_q ? (unsigned)uxQueueMessagesWaiting(s_req_q) : 0, (unsigned)REQ_QUEUE_LEN, (int)s_req_queued_bytes,
++             s_connected ? "up" : "down");
++}
++#endif
+ #else
+ static bool req_init(void) { return true; }
+ static void req_end_all(void) {}
+@@ -3733,6 +3748,9 @@ static session_result_t run_session(stack_monitor_t *stack) {
+ 
+     // 2. WebSocket upgrade
+     noise_upgrade_result_t upgrade = ws_upgrade(tls);
++#if CONFIG_MUSE_LINK_REPLY_VOICE
++    muse_asleep_note(upgrade == NOISE_UPGRADE_VM_UNREACHABLE);
++#endif
+     if (upgrade != NOISE_UPGRADE_OK) {
+         esp_tls_conn_destroy(tls);
+ #if CONFIG_HOMEHUB_FAST_GCM
+@@ -3952,6 +3970,9 @@ static session_result_t run_session(stack_monitor_t *stack) {
+                                     tunnel_send_body_inplace, tunnel_reset_stream};
+     bool tunnel_opened = false;
+     uint64_t last_busy_us = esp_timer_get_time();
++#if CONFIG_MUSE_LINK_REPLY_VOICE
++    muse_tidy_session(vm_wake_pending());
++#endif
+ 
+     while (!error && s_running) {
+         muse_wdt_feed(MUSE_WDT_LINK_SESSION);   // the session loop is watched (each wait in it is bounded)
+@@ -4207,6 +4228,18 @@ static session_result_t run_session(stack_monitor_t *stack) {
+             }
+         }
+ 
++#if CONFIG_MUSE_LINK_REPLY_VOICE
++        // A reply holds its subscription's stream open until it's over. The pings that keep the session alive don't
++        // count (did): there's one a minute.
++        if (muse_tidy_due(!s_register_acked || control_tx.json || uxQueueMessagesWaiting(s_result_q)
++                          || (s_req_q && uxQueueMessagesWaiting(s_req_q))
++                          || std::any_of(s_req_streams, s_req_streams + REQ_MAX_STREAMS,
++                                         [](const req_stream &s) { return s.id != 0; }))) {
++            end_reason = "free memory in pieces";
++            break;   // not an error: connects again at once
++        }
++#endif
++
+         stack_monitor_poll(stack);
+         if (did) {
+             last_busy_us = esp_timer_get_time();
+@@ -4295,6 +4328,9 @@ static void noise_ctrl_task(void *arg) {
+                  (unsigned)wait_ms, (unsigned long long)up_ms);
+         stack_monitor_record(&stack);
+         reconnect_delay(wait_ms);
++#if CONFIG_MUSE_LINK_REPLY_VOICE
++        for (int ms = 0; s_running && muse_tidy_wait(vm_wake_pending(), ms); ms += 20) vTaskDelay(pdMS_TO_TICKS(20));
++#endif
+     }
+     stack_monitor_record(NULL);
+     s_task = nullptr;
