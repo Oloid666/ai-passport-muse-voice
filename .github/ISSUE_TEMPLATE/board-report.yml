@@ -1,0 +1,49 @@
+name: Board report / 板子回報
+description: Tried it on another ESP32-C3 board? Say how far it got. / 在別的 C3 板子上試了？告訴我們走到哪。
+title: "[board] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Never post `backup.bin`, your SDK token (`mgst_…`) or a Wi-Fi password.** Check logs and photos before you attach them: this page is public.
+        **不要貼 `backup.bin`、SDK 金鑰（`mgst_` 開頭）或 Wi-Fi 密碼。** 附上紀錄和照片前先看一遍，這裡所有人都看得到。
+
+        It has only been tried on the FoloToy AI Passport, so we can't support every board. Reports still help the next person.
+        我們只在 FoloToy AI Passport 上試過，沒辦法每塊都支援，但你的回報能幫到下一個人。
+  - type: input
+    id: board
+    attributes:
+      label: Board / 板子型號
+      placeholder: "maker and model / 廠牌和型號"
+    validations:
+      required: true
+  - type: dropdown
+    id: flash
+    attributes:
+      label: Flash
+      options: ["4 MB", "8 MB", "16 MB", "Not sure / 不確定"]
+    validations:
+      required: true
+  - type: dropdown
+    id: screen
+    attributes:
+      label: Screen / 螢幕
+      options: ["Colour / 彩色", "Black and white (OLED) / 單色 OLED", "None / 沒有", "Not sure / 不確定"]
+    validations:
+      required: true
+  - type: textarea
+    id: stuck
+    attributes:
+      label: Where did it stop, or did it talk? / 卡在哪裡，還是開口了？
+      placeholder: "doesn't build / starts but no Wi-Fi / text only / it talks"
+    validations:
+      required: true
+  - type: input
+    id: heap
+    attributes:
+      label: Free heap and largest free block when idle, if you know / 待機剩多少記憶體、最大一塊（知道再填）
+      placeholder: "free 62000, largest 46000"
+  - type: textarea
+    id: ai
+    attributes:
+      label: What did your AI say? / 你的 AI 怎麼說？（可不填）

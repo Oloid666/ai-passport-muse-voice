@@ -18,13 +18,13 @@ There are probably 100 million or more ESP32-C3 chips out there (our rough guess
 
 ![The same bathtub before and after. Before, with the official firmware of December 16: 380 KB used, 5 KB free. Now, with this repo: 323 KB used, 62 KB free. Three steps: play as it arrives, switch off extras, keep one big gap.](images/how-it-fits-en.png)
 
-With this firmware, about 62 KB is free once connected (61 KB on v0.1.0), so about 323 KB is in use (measured on one card). Three things make the voice fit:
+With this firmware, about 62 KB is free once connected, so about 323 KB is in use (measured on one card). To start speaking it needs about 53 KB free: 5 KB was nowhere near, 62 KB is enough. Three things make the voice fit:
 
 1. **Play as it arrives.** The whole reply is never stored.
 2. **Switch off extras** that this card doesn't use.
 3. **Keep one big gap.** The secure connection needs about 8.4 KB in one piece; lots of little gaps don't help.
 
-**Status: first release.** Tried on one card so far.
+**Status: v0.2.0, the second release.** Tried on one card so far. Coming from v0.1.0? See [FLASH.md, "Updating"](FLASH.md#updating--之後更新): one file, no new pairing.
 
 ## How this started
 
@@ -32,7 +32,7 @@ On 16 December I put the official firmware on this card and pressed the button. 
 
 I have zero years of software experience. I took that personally.
 
-So an AI and I went through the memory piece by piece. Ten days later, the changes that let this card connect and talk ([#913](https://github.com/meta/muse-gadget-sdk/pull/913), [#930](https://github.com/meta/muse-gadget-sdk/pull/930)) had been merged into Meta's SDK. Speaking the reply aloud is my own addition. It isn't in the official SDK, so it lives here.
+So an AI and I went through the memory piece by piece. Ten days later, the changes that let this card connect and talk ([#913](https://github.com/meta/muse-gadget-sdk/pull/913), [#930](https://github.com/meta/muse-gadget-sdk/pull/930)) had been merged into Meta's SDK ([all of them so far](https://github.com/meta/muse-gadget-sdk/pulls?q=is%3Apr+author%3AOloid666+is%3Amerged)). Speaking the reply aloud is my own addition. It isn't in the official SDK, so it lives here.
 
 ## Five things to know first
 
@@ -83,7 +83,8 @@ The card remembers 8 networks and picks one it can reach by itself. Set up your 
 
 1. The hotspot has to be on **2.4 GHz**. iPhone: Settings → Personal Hotspot → turn on Maximize Compatibility.
 2. Once paired, the Muse app can't add a second network. Add it from a computer over USB: three lines, in [FLASH.md, "More than one Wi-Fi"](FLASH.md#more-than-one-wi-fi--多個-wi-fi). The pairing stays. So **do it before you leave home**.
-3. When you're out, turn the hotspot on and wait for the card to connect.
+3. When you're out, turn the hotspot on and wait for the card to connect. On an iPhone, stay on the Personal Hotspot page until it has.
+4. To choose one yourself: press DOWN for the menu, choose **Wi-Fi**, then the network, and press OK. If it can't be joined, the card goes back to the one before. If it joins but there's no internet there, choose another. (New in this version. On our card it took 3 to 6 seconds to be back with Muse, and with the chosen hotspot switched off, about 12.)
 
 **Don't use Reset pairing to change Wi-Fi**: it clears the pairing and every saved network.
 
@@ -157,38 +158,39 @@ Writing a backup back is how esptool is meant to be used, and the SDK's own note
 
 - The voice is the one Muse's server sends. It can't be changed here.
 - Memory is the limit: speech needs about 53 KB free to start, in big enough pieces. After some reconnects the free memory is in small pieces: then a reply is text only, so that the connection isn't lost. Leave the card alone for about a minute and it usually mends that by itself; while you keep talking to it, it can't. The log says `text only: free …`.
-- The speech is only as steady as your internet connection. On a poor one it has gaps, or stops halfway; then read the rest in the Muse app. In our tests of this version on home Wi-Fi, fifteen long replies (up to 51 seconds) played to the end, one of them with 0.7 seconds of silence in it. The same evening our internet connection began to lose about half of what was sent, and one reply stopped after 6 seconds. Your question can fail to get through too (`CAN'T KEEP UP`): try again.
-- The connection to Muse can drop now and then, even while the card does nothing: once in 30 minutes when we left it alone. It came back by itself in 7 seconds.
+- The speech is only as steady as your internet connection. On a poor one it has gaps, or stops halfway; then read the rest in the Muse app. In our tests of v0.1.0 on home Wi-Fi, fifteen long replies (up to 51 seconds) played to the end, one of them with 0.7 seconds of silence in it. The same evening our internet connection began to lose about half of what was sent, and one reply stopped after 6 seconds. Your question can fail to get through too (`CAN'T KEEP UP`): try again.
+- The connection to Muse can drop now and then, even while the card does nothing: 8 times in 7 hours when we left a test build of this version alone overnight. It came back by itself each time, within 8 seconds.
 - While it talks, other data on the same connection waits for it.
 - No speech from the server (poor network, say): that reply is text. If Meta turns the voice off, see point 2 at the top.
 - If the server changes the form of its message ids, one reply is text and the next is said again.
 - Only tried on the FoloToy AI Passport, not on other ESP32-C3 boards.
-- Captions have Traditional Chinese and Japanese kana; for Simplified see `sdkconfig.voice`. Less common characters (such as 菇 and 掰), ①, ● and bopomofo tone marks show as boxes. The voice is not affected.
+- Captions have Traditional Chinese and Japanese kana; for Simplified see `sdkconfig.voice`. Traditional characters that are still missing, and Korean, show as 〓. ① shows as `(1)`, ● as `*`. When Muse writes your question in Simplified, the caption shows it in Traditional, now and then with the wrong one of two characters (頭發 for 頭髮). The voice is not affected. (New in this version, with 500 more characters. We've seen the signs, the new characters and 〓 on the card. The change from Simplified has only been tested on a computer: Muse wrote no Simplified while we were trying the card.)
+- The battery level always read 0% before, at least on our card. The card's battery gauge was asleep, and this version starts it. On our card it then gave the right voltage but no percentage: it had never been told which battery it's on. So where that's missing, the level is **estimated from the voltage**: too high while it charges, up to 10 or 20% off in between, and slow to follow (about 1% a reading). Just after you unplug the card it drops by a few percent, then goes down slowly: on ours, 90% when unplugged, 84% after 5 minutes, 79% after half an hour. We haven't measured how long a charge lasts. The card doesn't switch itself off when the battery is low.
 - Muse sometimes answers twice: a line first ("let me check"), the rest a while later. There's a pause between the two, and when the second comes too late the card shows and says nothing of it: see the Muse app. The SDK's own firmware is the same.
 - After stopping a reply with OK, wait a second or two before talking. Pressing again at once can fail with `CAN'T REACH MUSE` or `CAN'T KEEP UP`; then press again.
 - Long replies may be shortened, as in the SDK's own firmware; the Muse app has the whole conversation.
 
 ## Figures
 
-On a FoloToy AI Passport, with the release build.
+On a FoloToy AI Passport. The part that plays the speech is the same in both versions. KB here is 1,000 bytes.
 
-| | This version |
-|---|---|
-| Text ready to speech | 1.0–1.4 s |
-| Gaps | 0 in 14 replies |
-| Free memory, idle | about 61 KB |
-| Least free while talking | 21.0 KB |
-| Measured on | 2026-12-27, home Wi-Fi, 14 replies, the longest 47.3 s |
+| | v0.1.0 | v0.2.0 |
+|---|---|---|
+| Text ready to speech | 1.0–1.4 s | 1.1–1.6 s |
+| Gaps | 0 in 14 replies | 1 in 15 replies (0.04 s, on the hotspot) |
+| Free memory, idle | about 62 KB | about 62 KB |
+| Least free while talking | 21.5 KB | 19.4 KB; 12.6 KB when switching Wi-Fi in the middle of a reply |
+| Measured on | 2026-12-27, home Wi-Fi, 14 replies, the longest 47.3 s | 2026-12-28, home Wi-Fi (10 replies) and a phone's hotspot (5), the longest 84.4 s |
 
-**A second run, right after a fresh install the same evening**: all five long replies played to the end and no connection was lost, but one of 51 seconds had 0.7 seconds of silence in it. The link between our computer and the card had slowed down just then. We can't tell whether that was the Wi-Fi or the card itself.
+**A second run of v0.1.0, right after a fresh install the same evening**: all five long replies played to the end and no connection was lost, but one of 51 seconds had 0.7 seconds of silence in it. The link between our computer and the card had slowed down just then. We can't tell whether that was the Wi-Fi or the card itself.
 
-**On a phone's hotspot** (iPhone; measured on an earlier test build, not the release; 3 replies only, so a rough guide):
+**On a phone's hotspot** (iPhone; measured on a test build before v0.1.0; 3 replies only, so a rough guide):
 
 | | Phone's hotspot |
 |---|---|
 | Played to the end | all 3, the longest 49.7 s |
 | Gaps, lost connections | 0, 0 |
-| Text ready to speech | about 1 second (this version waits about 0.4 s longer, to have more in hand) |
+| Text ready to speech | about 1 second (the releases wait about 0.4 s longer, to have more in hand) |
 | End of your question to Muse's text | about 4 seconds |
 
 ## For the curious
@@ -202,6 +204,8 @@ scripts/build.sh              # build/out/
 VOICE=off scripts/build.sh    # build-off/out/: the same without this, to compare
 ```
 
+The voice feature includes a small safeguard that makes the connection to Muse more robust; it is built in and needs no setting, and your installed ESP-IDF is not changed. (The `VOICE=off` build, being the SDK's own firmware, does not have it.)
+
 The script downloads the SDK at commit `7765e00`, applies the patch and downloads the decoder. It keeps the SDK in `work/muse-gadget-sdk`: delete that folder to build again after changing the patch or the component. Don't build your token in: an image with a token in it can't be shared. The build stops if a path of your computer is in the image. The tests need no card, only gcc, g++, python3, cJSON's source and the SDK that a build has put in `work/`:
 
 ```sh
@@ -210,8 +214,8 @@ CJSON_SOURCE_DIR=<cJSON> test/run.sh work/muse-gadget-sdk
 
 ### How it works
 
-- `patch/` — 197 lines added to six files of the SDK, all of them under a new option, `CONFIG_MUSE_LINK_REPLY_VOICE`. Off (the default), the SDK is as it was.
-- `sdkconfig.voice` — turns it on, and makes room for it with ESP-IDF settings.
+- `patch/` — 855 lines added to ten files of the SDK, nearly all under two new options, `CONFIG_MUSE_LINK_REPLY_VOICE` and `CONFIG_MUSE_MENU_WIFI_PICK` (the Wi-Fi list). Both off (the default), the SDK is as it was, but for the battery gauge and the signs in captions.
+- `sdkconfig.voice` — turns it on, and makes room for it with ESP-IDF settings: no access-point mode, 3 always-held Wi-Fi receive buffers, smaller stacks where measuring showed room. Each one with what it saves, and what it takes on another ESP32-C3 board: [OTHER-C3.md](OTHER-C3.md).
 - A voice note asks for a `voice` reply instead of a `text` one. As each message of the reply is finished, its speech is asked for by message id.
 - `component/muse_reply_voice.c` — a ring of 8 KB, about half a second, in blocks of 1 KB that go to the RTC memory first, between the network and the player. The server sends faster than it plays, so the ring fills and the connection waits. It starts to talk once 6 KB is in and 0.2 s has passed, 0.7 s after the first 4 KB at the latest. Before it asks for speech it checks that the connection still has room for two of its 8,365-byte records beside it; if not, that reply is text.
 - `component/muse_tidy.c` — some reconnects leave the free memory in pieces too small for speech: those made while the request that wakes Muse's VM is still open. So the card waits for that request to end before it connects again, 8 seconds at most. When the memory is in pieces all the same and nothing goes on for a minute, the card connects once more (three times at most until it is good again).
@@ -223,16 +227,6 @@ CJSON_SOURCE_DIR=<cJSON> test/run.sh work/muse-gadget-sdk
 The character on the screen is Meta's. It isn't covered by this project's license, and we haven't been given permission for it. If its owner asks, we'll take it out.
 
 Everything else we wrote is Apache-2.0, as the SDK. [NOTICE](NOTICE) lists what it's built on.
-
-## What's next
-
-Written, but not fully tested yet, so not in the release:
-
-- choosing a saved Wi-Fi network from the menu
-- a battery level that isn't stuck at 0%
-- 500 more Traditional Chinese characters in captions
-
-No dates. We don't plan to support other boards one by one, but if you get one talking, open an issue and tell us which.
 
 ## Did it talk?
 

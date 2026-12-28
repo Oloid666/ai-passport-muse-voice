@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the firmware. Needs ESP-IDF 6.0.3 with its export.sh sourced.
 # scripts/build.sh              into build/, with replies said
-# VOICE=off scripts/build.sh    into build-off/, the SDK's own firmware (with the caption font), to compare with
+# VOICE=off scripts/build.sh    into build-off/, the SDK's own firmware (with the caption font and the battery gauge started), to compare with
 # TEST=1 or TEST=2 scripts/build.sh   into build-test1/ or build-test2/, with its free memory split on purpose (Kconfig,
 #                               MUSE_LINK_SPLIT_HEAP). Only for testing: never share it.
 # PACK=1 scripts/build.sh       packs what was built last again, without building: the firmware stays the same to the byte
@@ -38,6 +38,13 @@ args=(-B "$IDF" -DIDF_TARGET=esp32c3 -DSDKCONFIG="$B/sdkconfig"
       -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;devices/sdkconfig.muse;devices/sdkconfig.muse-ai-passport;$B/sdkconfig.extra")
 cd "$SDK/esp32"
 idf.py "${args[@]}" build
+# The TLS record-length guard (reply_voice/muse_tls_guard.c) must reach the final link, or it is silently
+# absent. Prove it did: the map must show the wrapped network read. Only the voice build has it.
+if [ "${VOICE:-on}" = on ]; then
+    map="$IDF/muse-gadget.map"
+    [ -f "$map" ] || { echo "no map to check the TLS guard against: $map" >&2; exit 1; }
+    grep -q "__wrap_mbedtls_net_recv" "$map" || { echo "the TLS guard is not linked in (no __wrap_mbedtls_net_recv in the map)" >&2; exit 1; }
+fi
 fi
 ! grep -q '^CONFIG_GADGET_SDK_TOKEN="..*"' "$B/sdkconfig" || { echo "an SDK token is in this build: don't share it" >&2; exit 1; }
 if [ -z "${PACK:-}" ]; then

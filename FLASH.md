@@ -117,8 +117,8 @@ Then hold OK, talk, let go. No sound: press DOWN for the menu and check **Speake
 
 ## More than one Wi-Fi · 多個 Wi-Fi
 
-The card remembers up to 8 networks, by itself: after a restart or a lost connection it tries the last one, then the strongest saved one nearby. A ninth pushes out the one unused for longest. The menu's **Wi-Fi** only turns Wi-Fi on and off; you can't pick a network there. **Reset pairing** clears every saved network along with the pairing.
-卡片最多記 8 個 Wi-Fi，重開機或斷線時自己挑：先試上次用的，沒有就連附近訊號最強、記過的那個。存第 9 個時，最久沒用的會被擠掉。選單的 **Wi-Fi** 只能開和關，不能挑網路。**Reset pairing** 會把配對和存過的 Wi-Fi 全部清掉。
+The card remembers up to 8 networks, by itself: after a restart or a lost connection it tries the last one, then the strongest saved one nearby. A ninth pushes out the one unused for longest. The menu's **Wi-Fi** lists the saved ones: choose one and press OK to change to it. Wi-Fi on and off is at the end of the list. (The list is new in this version.) **Reset pairing** clears every saved network along with the pairing.
+卡片最多記 8 個 Wi-Fi，重開機或斷線時自己挑：先試上次用的，沒有就連附近訊號最強、記過的那個。存第 9 個時，最久沒用的會被擠掉。選單的 **Wi-Fi** 會列出記過的，選一個按 OK 就換過去；開和關在清單最後面。（清單是這一版新加的。）**Reset pairing** 會把配對和存過的 Wi-Fi 全部清掉。
 
 The first network comes from the Muse app, in step 3. Once paired, the app can't add another: this firmware refuses a second setup until **Reset pairing**. Add one in either of these ways instead; the pairing stays.
 第一個 Wi-Fi 是第 3 步用 Muse App 設的。配對完就不能再用 App 加：這個韌體要先 **Reset pairing** 才接受重新設定。要加的話用下面兩種方法，配對不會動到。
@@ -150,8 +150,8 @@ The first network comes from the Muse app, in step 3. Once paired, the app can't
 On an iPhone, Safari has no Web Bluetooth; the page says to use the Bluefy browser. The page must also be opened over `https` or from `localhost`, and on a phone `localhost` is the phone itself, so it has to be on an `https` site first. We haven't tried this either.
 iPhone 的 Safari 不支援網頁藍牙，官方網頁寫要改用 Bluefy 瀏覽器。網頁也必須用 `https` 或 `localhost` 開；手機上的 `localhost` 是手機自己，不是你的電腦，所以要先把網頁放到 `https` 網站上。這個我們也沒試過。
 
-This section is from the SDK's source. The USB lines, sent by a small script, added an iPhone's hotspot on an earlier test build; not yet tried on the release build.
-這一節是照 SDK 原始碼寫的。USB 的三行在較早的測試版上用小程式送過，加 iPhone 熱點成功；發佈版還沒試。
+This section is from the SDK's source. The USB lines, sent by a small script, added an iPhone's hotspot on test builds, one of them of this version; not yet tried on the release build.
+這一節是照 SDK 原始碼寫的。USB 的三行在測試版上用小程式送過（包含這一版的測試版），加 iPhone 熱點成功；發佈版還沒試。
 
 ## If something goes wrong · 遇到問題
 
@@ -217,6 +217,18 @@ Only the app, at `0x20000`: pairing and token stay. Never write `merged-0x0.bin`
 ```sh
 esptool --chip esp32c3 -p PORT write-flash 0x20000 app-0x20000.bin
 ```
+
+**From v0.1.0 to v0.2.0**, in order:
+**從 v0.1.0 更新到 v0.2.0**，照順序：
+
+1. Download v0.2.0's files into a **new folder**, so that they can't be mixed up with v0.1.0's: the names are the same. Check them against `SHA256SUMS` (see "Before you start"). 把 v0.2.0 的檔案下載到**新的資料夾**：檔名跟 v0.1.0 一樣，放一起會弄混。照「開始之前」用 `SHA256SUMS` 核對。
+2. Keep the `backup.bin` you made the first time. Don't make another over it: what's on the card now is Muse, not FoloToy's firmware. 第一次做的 `backup.bin` 留著，不要重做一份蓋掉它：現在卡片裡是 Muse，不是 FoloToy 原廠韌體。
+3. Plug the card in, close anything else using the port, and run the line above. Don't erase. 接上卡片，關掉其他佔用序列埠的程式，跑上面那一行。不要清除。
+4. The card restarts and connects by itself: no token, no pairing, and your saved Wi-Fi is still there. If the screen doesn't change, unplug the cable and plug it back in, or use the `run` line in "If something goes wrong". 卡片會自己重開、自己連上：不用再填金鑰、不用再配對，存過的 Wi-Fi 也還在。畫面沒變的話，拔掉線再插上，或用「遇到問題」裡 `run` 那一行。
+5. To see that it worked: press DOWN for the menu and open **Wi-Fi**. It now lists your saved networks. 確認有更新到：按 DOWN 開選單，進 **Wi-Fi**，會列出存過的網路。
+
+Failed halfway? Run the line again. To go back to v0.1.0, write v0.1.0's `app-0x20000.bin` to `0x20000` the same way; that should keep the pairing too, but we haven't tried it.
+寫到一半失敗，就再跑一次同一行。想退回 v0.1.0，用一樣的方法把 v0.1.0 的 `app-0x20000.bin` 寫到 `0x20000`；照理配對也會留著，但我們沒試過。
 
 ## Going back · 還原
 

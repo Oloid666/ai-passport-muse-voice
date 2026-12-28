@@ -49,7 +49,7 @@ other two we have run on the same card, but their code is not in this repo.
 
 | Way | How | Trade-off |
 |---|---|---|
-| **1. The official voice** (what this project uses) | Ask Muse's server for the speech and play it as it arrives. No other computer. | Needs a second encrypted connection plus MP3 decoding, so it is the most memory-tight; and it depends on that server staying available. |
+| **1. The official voice** (what this project uses) | Ask Muse's server for the speech and play it as it arrives. No other computer. | The speech comes down the connection the card already has to Muse, so there is no second TLS session to pay for. But that connection borrows ~21–23 KB more while speech comes in, and the MP3 has to be decoded on the card, so it is still the most memory-tight; and it depends on that server staying available. |
 | **2. Your own computer or phone** | A computer on your network runs any voice engine and sends the audio over the LAN; or a phone app makes the speech and sends it over Bluetooth (others have done this — e.g. FalkoWing/muse-passport; we haven't tried this path). | You choose the voice, and the card can use a lighter link — a 58-second reply played without a gap on our card over LAN. But the computer or phone has to be there (same network for the LAN; in Bluetooth range for the phone). |
 | **3. The chip synthesises it** | No server for the voice — the card makes the speech itself. | Only a small, integer-math model is light enough; we ran one on the card *alongside* Muse (on hardware). To study it, see the open-source **[sanoTTS](https://github.com/Ampixa/sanoTTS)** (MIT); ours is rewritten from it. Others have done on-chip Chinese TTS on a C3 too — this isn't the first. |
 
@@ -97,7 +97,7 @@ build that drops the connection on every reply.
 
 ## The numbers: our card, measure your own
 
-These are measured on a real AI Passport, on our public builds (v0.1.0 and a test build of the next one),
+These are measured on a real AI Passport, on our public builds (v0.1.0, v0.2.0 and the test builds between them),
 or are constants in the source.
 **A different board must be measured again.**
 
@@ -106,7 +106,8 @@ or are constants in the source.
 | Free heap, idle and connected | ~62 KB | measured |
 | Largest free block, idle | ~46 KB | measured (idle, overnight); a memory-split test build showed ~38.9 KB |
 | Heap a reply uses while it plays | ~44 KB = ~8 KB ring + ~14 KB decoder + ~21–23 KB the connection borrows | source + measured |
-| Won't start speaking unless this would remain | ~30 KB | source (`KEEP_FREE`) |
+| Won't start speaking unless this would remain | ~30 KB, once the decoder and ring are taken | source (`KEEP_FREE`) |
+| So: free heap needed to start speaking | ~53 KB = 30 KB `KEEP_FREE` + ~14.3 KB decoder + ~8.2 KB ring | source |
 | Contiguous block each encrypted chunk needs | ~8.4 KB (the chunk's own size; the framework allocates one per chunk — not a setting of ours) | measured |
 | App size / flash layout | ~3.2 MB app; 8 MB holds two app slots, 4 MB only one and tightly | measured |
 
@@ -172,10 +173,13 @@ small crashes the task.**
 
 ## Paste this to your AI
 
-> Please read OTHER-C3.md and AGENTS.md in https://github.com/Oloid666/ai-passport-muse-voice . My
-> board is ______. First tell me whether it can run this, what it's missing, and what you're not
-> sure of — then let's discuss the changes. Don't touch any eFuse; before any write, teach me to back
-> up the whole chip first, and ask me.
+```text
+Please read OTHER-C3.md and AGENTS.md in https://github.com/Oloid666/ai-passport-muse-voice
+My board is ______. This has only worked on the FoloToy AI Passport; don't assume mine works too.
+First tell me whether it can run this, what it's missing, and what you're not sure of.
+Then let's discuss the changes. Don't touch any eFuse.
+Before any write, teach me to back up the whole chip first, and ask me.
+```
 
 If the AI says it can't open the GitHub page (it may hit a rate limit), paste the raw-file links
 instead: <https://raw.githubusercontent.com/Oloid666/ai-passport-muse-voice/main/OTHER-C3.md> and
@@ -184,7 +188,9 @@ fails, paste the whole page's text into the chat.
 
 ## Made it work?
 
-Open an issue with the board's name and how much heap is free when idle, and we'll list it. A ⭐ helps
+Or got stuck? [Fill in a board report](https://github.com/Oloid666/ai-passport-muse-voice/issues/new?template=board-report.yml):
+the board's name, how much heap is free when idle, and where it stopped. We'll list what works; we
+can't support every board. A ⭐ helps
 the next person whose AI said no find this.
 
 ---
@@ -204,4 +210,15 @@ the next person whose AI said no find this.
 - **先看你的板子**：8 MB flash（程式約 3.2 MB，4 MB 很擠）、I2S 麥克風和喇叭（跟我們一樣 ES8311 最省事）、一顆按鍵、彩色螢幕（黑白小螢幕要重做畫面，工作最大）。夠不夠記憶體只能上機量。
 - **量記憶體**：`heap_caps_get_free_size`（現在剩多少）、`heap_caps_get_largest_free_block`（最大一整塊）、`heap_caps_get_minimum_free_size`（**開機以來**最低，不是這次最低）、`uxTaskGetStackHighWaterMark`（每個 task 沒用到的 stack；**在 ESP-IDF 已經是 bytes，不要再乘 4**，跟原版 FreeRTOS 的 words 不一樣）。大 task 留約 1.5 KB 餘裕，像 IDLE 這種小的照量到的剩量看。
 - **安全三句**：先把整片晶片備份起來、每次寫入前先問人、絕不碰 eFuse（有些板子的原廠韌體開機會燒一個改不回來的保險絲，會永久弄壞不相容的板子）。
-- 數字（約 44 KB、約 62 KB）是我們這張卡的，換板子要重量。
+- 數字是我們這張卡的，換板子要重量：待機約 62 KB；要有約 53 KB 空著才開始念（留給連線 30 KB＋解碼器約 14.3 KB＋緩衝約 8.2 KB）；念的時候約用 44 KB。聲音走原本那條連線，不用再開第二條。
+
+**複製這段貼給你的 AI**（要能上網的）：
+
+```text
+請讀 https://github.com/Oloid666/ai-passport-muse-voice 的 OTHER-C3.md 和 AGENTS.md。
+我的板子是＿＿＿。它只在 FoloToy AI Passport 上成功過，不要假設我的也行。
+先告訴我：能不能跑、缺什麼、你不確定什麼。然後再跟我討論怎麼改。
+不要碰 eFuse。任何寫入之前，先教我備份整片，並問過我。
+```
+
+AI 打不開連結的話，改貼原始檔：<https://raw.githubusercontent.com/Oloid666/ai-passport-muse-voice/main/OTHER-C3.md>。做成了、或卡住了，都可以[填板子回報](https://github.com/Oloid666/ai-passport-muse-voice/issues/new?template=board-report.yml)；不保證每塊都能幫。

@@ -19,7 +19,7 @@
 
 static const char *TAG = "muse_tidy";
 
-#define VOICE_BUILD 8                   /* of this firmware, for the log: one more for each that goes on a board. The SDK's own version stays */
+#define VOICE_BUILD 12                  /* of this firmware, for the log: one more for each that goes on a board. The SDK's own version stays */
 
 #define LOW_BLOCK 32768                 /* the biggest piece is 38 KB after most connects; 27, 15 KB after the bad ones */
 #define FREE_ENOUGH 49152               /* less than this free: something else uses it, and connecting won't help */

@@ -27,10 +27,11 @@ We have only run this on the AI Passport and do not support boards one by one.
 | File | What it does |
 |---|---|
 | `sdkconfig.voice` | Settings on top of the SDK's own for this board: the option that turns this on, caption font, memory. Most changes need only this |
-| `patch/muse-gadget-sdk-link-reply-voice.patch` | The changes to six files of the SDK: asks for a spoken reply, keeps the caption with the speech, reconnects when memory is in pieces |
+| `patch/muse-gadget-sdk-link-reply-voice.patch` | The changes to ten files of the SDK: asks for a spoken reply, keeps the caption with the speech, reconnects when memory is in pieces, starts the battery gauge, more characters in captions, a list of the saved Wi-Fi networks in the menu |
 | `component/muse_reply_voice.c` | Asks for each message's MP3, buffers it, hands it to the player; decides when there's memory enough |
 | `component/muse_tidy.c` | Keeps the free memory in one piece over reconnects |
 | `component/muse_mp3s.cpp`, `muse_pvmp3.cpp` | MP3 to 16 kHz samples. The decoder itself is downloaded |
+| `component/muse_font_tc_more_16.c`, `muse_text_han.h` | 500 characters the SDK's font lacks, written by `scripts/gen_more_font.sh`; Simplified characters to show as Traditional |
 | `scripts/build.sh` | Builds and packs `build/out/` |
 | `scripts/apply.sh`, `fetch_decoder.sh` | Download the SDK and the decoder, apply the patch, copy `component/` in |
 | `scripts/licenses.py` | Writes the licenses of all that is in the image |
@@ -46,6 +47,8 @@ SDK paths below start at `work/muse-gadget-sdk/esp32/`, which is there after `sc
 | Volume to begin with | `sdkconfig.voice`: add `CONFIG_MUSE_DEFAULT_VOLUME=40` (0 to 100; the SDK's default is 70) |
 | Speaker on or off to begin with | SDK `components/muse/muse_settings.c`: `.speaker_on` in the defaults |
 | Caption language | `sdkconfig.voice`: `CONFIG_MUSE_CJK_FONT_NOTO_TC=y` is Traditional Chinese and kana. For Simplified, put `CONFIG_MUSE_CJK_FONT_NOTO=y` in its place, not beside it. All CJK and Korean, plainer: neither of the two |
+| Characters in captions | More: the list in `scripts/gen_more_font.sh`, then run it (about 140 bytes of flash each). A character neither font has shows as 〓. Signs shown as others (① as `(1)`): `STAND_INS` and `numbered()` in SDK `components/muse/muse_text.c` |
+| Battery gauge | `gauge_wake()` in SDK `components/muse/boards/board_ai_passport.c`. It starts the gauge and never writes the cell's profile: that one is for one exact battery. Without a profile the percentage is estimated from the voltage: the table in `volts_pct()`, and `CW_SMOOTH`, same file |
 | How long the text waits for the speech | `TEXT_HOLD_US` in SDK `components/muse/muse_chat_link.c` (added by the patch; microseconds). `test/test_chat_link.py` and step 3 of both READMEs go by it too. The speech usually starts about 1 second after the text is ready: with a shorter wait the text often comes first. Not `TEXT_HOLD_S` in `muse_chat_session.cpp`: this board has no use for that |
 | How long Muse has to answer at all | `REPLY_TIMEOUT_US`, same file (the SDK's own) |
 | How long to wait for the speech before giving up | `FIRST_AUDIO_US`, `STALL_US`, `TRIES`, `RETRY_US` in `component/muse_reply_voice.c` |
@@ -75,7 +78,7 @@ cp component/* work/muse-gadget-sdk/esp32/components/muse/reply_voice/
 git -C work/muse-gadget-sdk diff > patch/muse-gadget-sdk-link-reply-voice.patch
 ```
 
-Don't edit the patch by hand. Keep what you add inside `#if CONFIG_MUSE_LINK_REPLY_VOICE`, so that with it off the SDK stays as it was. If you change a seventh file, add it to the list in `NOTICE`.
+Don't edit the patch by hand. Keep what you add inside `#if CONFIG_MUSE_LINK_REPLY_VOICE`, so that with it off the SDK stays as it was (the battery gauge and the signs in captions are the two exceptions). A new file goes in `component/`: `git diff` leaves it out of the patch. If you change an eleventh file, add it to the list in `NOTICE`.
 
 After any change to a number, search for the old one in `test/`, `README.md`, `README.zh-TW.md` and `FLASH.md`, also written another way (2 seconds, 2 s, 2000000, 1.9 s in a test).
 
@@ -98,7 +101,7 @@ Then, each time (1 to 2 minutes):
 CJSON_SOURCE_DIR="$PWD/work/cJSON" test/run.sh work/muse-gadget-sdk
 ```
 
-Passed: it exits with 0. You'll see `ring ok: …`, `reply voice ok`, then Python's `OK` four times, the last after about 150 tests. Lines like `text only` or `HTTP 404` on the way are the tests' own. On Linux it has been run many times; on Windows use WSL2. The tests don't read `sdkconfig.voice`: only a build checks that.
+Passed: it exits with 0. You'll see `ring ok: …`, `reply voice ok`, then Python's `OK` seven times. Lines like `text only` or `HTTP 404` on the way are the tests' own. On Linux it has been run many times; on Windows use WSL2. The tests don't read `sdkconfig.voice`: only a build checks that.
 
 Failed: it stops there and exits with another number. The reason may be a C `Assertion … failed` above Python's own `FAILED`.
 
@@ -138,6 +141,7 @@ Before and after a change that uses memory, compare these lines of the log, on t
 
 | Line | Look at |
 |---|---|
+| `board: CW2017 config 0x.. at boot, 0x00 now: … mV, …%` | The battery gauge, once a start, within about 10 seconds. A voltage of 3,000 to 4,250 mV. The first percentage is the gauge's own; `not written, so by voltage` means the screen shows the estimate, given as `shown` |
 | `muse_tidy: connected: free …, largest …` | Both, a few seconds after connecting. It ends in `voice build …`: check that it's yours |
 | `link.heartbeat: hb … int=60K/38K min=…` | Free and largest, then the least since the start; every few seconds |
 | `muse_reply_voice: done: … least free …, … allocations failed` | The least while speaking; 0 failed, 0 gaps, 0 bad |

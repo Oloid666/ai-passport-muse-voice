@@ -1,8 +1,8 @@
 diff --git a/esp32/components/muse/CMakeLists.txt b/esp32/components/muse/CMakeLists.txt
-index a23f684..756ad12 100644
+index a23f684..0bc6e21 100644
 --- a/esp32/components/muse/CMakeLists.txt
 +++ b/esp32/components/muse/CMakeLists.txt
-@@ -432,6 +432,14 @@ if(IDF_TARGET STREQUAL "esp32s31")
+@@ -432,6 +432,18 @@ if(IDF_TARGET STREQUAL "esp32s31")
  endif()
  list(APPEND muse_priv_requires muse_wakeword)   # registers empty unless MUSE_WAKEWORD_ENABLE
  
@@ -10,14 +10,18 @@ index a23f684..756ad12 100644
 +    # Replies in Muse's voice on a board without PSRAM; pvmp3/ is OpenCORE's decoder (scripts/fetch_decoder.sh).
 +    file(GLOB muse_pvmp3_srcs "${CMAKE_CURRENT_LIST_DIR}/reply_voice/pvmp3/*.cpp")
 +    list(APPEND srcs "reply_voice/muse_reply_voice.c" "reply_voice/muse_tidy.c" "reply_voice/muse_mp3s.cpp"
-+         "reply_voice/muse_pvmp3.cpp"
++         "reply_voice/muse_pvmp3.cpp" "reply_voice/muse_tls_guard.c"
 +         ${muse_pvmp3_srcs})
++    if(CONFIG_MUSE_CJK_FONT_NOTO_TC)
++        list(APPEND srcs "reply_voice/muse_font_tc_more_16.c")
++    endif()
++    list(APPEND muse_priv_requires esp-tls mbedtls)   # reply_voice/muse_tls_guard.c wraps mbedtls_net_recv
 +endif()
 +
  idf_component_register(
      SRCS ${srcs}
      INCLUDE_DIRS "."
-@@ -442,6 +450,12 @@ idf_component_register(
+@@ -442,6 +454,18 @@ idf_component_register(
      PRIV_REQUIRES ${muse_priv_requires}
  )
  
@@ -25,13 +29,19 @@ index a23f684..756ad12 100644
 +    set_source_files_properties("reply_voice/muse_mp3s.cpp" PROPERTIES COMPILE_OPTIONS "-O2")
 +    set_source_files_properties("reply_voice/muse_pvmp3.cpp" ${muse_pvmp3_srcs} PROPERTIES
 +        COMPILE_OPTIONS "-O2;-w;-I${CMAKE_CURRENT_LIST_DIR}/reply_voice/pvmp3")
++    # reply_voice/muse_tls_guard.c needs esp-tls's private header for the TLS context layout, and the
++    # wrapped network read must replace the real one at the final link (only esp-tls calls it).
++    idf_component_get_property(muse_esp_tls_dir esp-tls COMPONENT_DIR)
++    set_source_files_properties("reply_voice/muse_tls_guard.c" PROPERTIES
++        INCLUDE_DIRECTORIES "${muse_esp_tls_dir}/private_include")
++    target_link_options(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=mbedtls_net_recv" "-Wl,-u,__wrap_mbedtls_net_recv")
 +endif()
 +
  if(CONFIG_MUSE_BOARD_WXM_WG1200)
      target_link_options(${COMPONENT_LIB} INTERFACE
          "-Wl,--wrap=nvs_flash_init"
 diff --git a/esp32/components/muse/Kconfig b/esp32/components/muse/Kconfig
-index 2832adf..9015560 100644
+index 2832adf..279f067 100644
 --- a/esp32/components/muse/Kconfig
 +++ b/esp32/components/muse/Kconfig
 @@ -922,6 +922,28 @@ menu "Muse"
@@ -63,6 +73,189 @@ index 2832adf..9015560 100644
      config MUSE_DICTATION_FIELD
          bool "Dictation into a text field"
          depends on MUSE_VOICE_SESSION
+@@ -1172,6 +1194,19 @@ endif
+             the video view closes it. WebAssembly apps select it
+             (components/muse_apps).
+ 
++    config MUSE_MENU_WIFI_PICK
++        bool "Choose among the saved Wi-Fi networks in the button menu"
++        depends on MUSE_ENABLED && !MUSE_UI_FREEINK && !MUSE_GADGET_BLE_STANDALONE
++        default n
++        help
++            The button menu's Wi-Fi item opens a list of the saved networks
++            instead of turning Wi-Fi on and off: which are nearby, which one
++            is in use, and Select to join one with its saved password. If it
++            can't be joined, the gadget goes back to the saved networks in
++            range by itself, as after any lost connection. The list borrows
++            the menu's own rows, and the scan runs on the Wi-Fi keeper task
++            instead of a task of its own.
++
+     config MUSE_WIFI_PORTAL
+         bool "Set up Wi-Fi with a phone"
+         depends on MUSE_BOARD_WAVESHARE_S3_18 || MUSE_BOARD_WAVESHARE_S3_175 || MUSE_BOARD_WAVESHARE_S3_175C
+diff --git a/esp32/components/muse/boards/board_ai_passport.c b/esp32/components/muse/boards/board_ai_passport.c
+index 11d0cee..d14501c 100644
+--- a/esp32/components/muse/boards/board_ai_passport.c
++++ b/esp32/components/muse/boards/board_ai_passport.c
+@@ -73,6 +73,15 @@ static const char *TAG = "board";
+ #define CW2017_ADDR 0x63
+ #define CW_REG_VCELL 0x02          /* 14 bits, 312.5 uV each */
+ #define CW_REG_SOC 0x04            /* whole percent; over 100 while it first computes */
++#define CW_REG_CONFIG 0x08         /* the high nibble: 0xF0 asleep, 0x30 restarting, 0x00 running */
++#define CW_CONFIG_MODE 0xF0
++#define CW_CONFIG_RESTART 0x30
++#define CW_CONFIG_RUN 0x00
++#define CW_REG_FLAGS 0x0B          /* bit 7: a cell profile was written */
++#define CW_REPORT_READINGS 5       /* its state is logged at the first voltage, or after this many without one */
++#define CW_MIN_MV 2500             /* a cell under this couldn't run the board: not measured yet */
++#define CW_EMPTY_MV 3600           /* a cell over this isn't empty: 0 % there is a gauge that hasn't worked it out */
++#define CW_SMOOTH 16               /* readings (2 s apart, 10 s while resting) the voltage is averaged over */
+ 
+ #define I2S_MCLK GPIO_NUM_6
+ #define I2S_BCLK GPIO_NUM_5
+@@ -157,6 +166,47 @@ static btn_key_t read_key(void)
+     return key_at(button_mv());
+ }
+ 
++static esp_err_t gauge_read(uint8_t reg, uint8_t *buf, size_t n)
++{
++    return i2c_master_transmit_receive(s_gauge, &reg, 1, buf, n, 100);
++}
++
++static esp_err_t gauge_config(uint8_t mode)
++{
++    const uint8_t v[2] = { CW_REG_CONFIG, mode };
++    return i2c_master_transmit(s_gauge, v, sizeof(v), 100);
++}
++
++static uint8_t s_gauge_was = 0xFF;   /* CONFIG at boot; 0xFF: not read */
++static int s_profile = -1;           /* a cell profile was written: 1, or 0; -1: not read */
++static int s_volts;                  /* the averaged voltage, in mV * CW_SMOOTH; 0: none yet */
++static int s_volts_pct;              /* the percentage given for it */
++
++/* The CW2017 powers up asleep, and the stock firmware puts it to sleep before deep sleep. Asleep it answers, but
++ * reads 0 mV and 0 %. A running one is left alone: a restart starts its estimate over. */
++static void gauge_wake(void)
++{
++    for (int i = 0; i < 2; i++) {
++        uint8_t was;
++        if (gauge_read(CW_REG_CONFIG, &was, 1) == ESP_OK) {
++            if (s_gauge_was == 0xFF) {
++                s_gauge_was = was;
++            }
++            if ((was & CW_CONFIG_MODE) == CW_CONFIG_RUN) {
++                return;
++            }
++            if (gauge_config(CW_CONFIG_RESTART) == ESP_OK) {
++                vTaskDelay(pdMS_TO_TICKS(20));
++                if (gauge_config(CW_CONFIG_RUN) == ESP_OK) {
++                    return;
++                }
++            }
++        }
++        vTaskDelay(pdMS_TO_TICKS(10));
++    }
++    ESP_LOGW(TAG, "CW2017 not started: no battery level");
++}
++
+ static esp_err_t init(void)
+ {
+     /* power_off() holds the backlight low through deep sleep; let it go. */
+@@ -181,6 +231,8 @@ static esp_err_t init(void)
+         i2c_master_bus_add_device(s_i2c, &gauge_cfg, &s_gauge) != ESP_OK) {
+         ESP_LOGW(TAG, "no CW2017: battery unavailable");
+         s_gauge = NULL;
++    } else {
++        gauge_wake();
+     }
+ 
+     /* One ADC1 unit for the ladder; nothing else here uses ADC1. */
+@@ -470,13 +522,60 @@ static unsigned poll_buttons(void)
+     return ev;
+ }
+ 
+-static esp_err_t gauge_read(uint8_t reg, uint8_t *buf, size_t n)
++/* Once a boot: whether it was asleep, and what it reads now. */
++static void gauge_report(int mv, int soc, int shown)
+ {
+-    return i2c_master_transmit_receive(s_gauge, &reg, 1, buf, n, 100);
++    static int readings;
++    if (readings >= CW_REPORT_READINGS || (++readings < CW_REPORT_READINGS && mv < CW_MIN_MV)) {
++        return;
++    }
++    readings = CW_REPORT_READINGS;
++    uint8_t now = 0xFF;
++    (void)gauge_read(CW_REG_CONFIG, &now, 1);
++    ESP_LOGI(TAG, "CW2017 config 0x%02x at boot, 0x%02x now: %d mV, %d%%, cell profile %s; shown: %d%%", s_gauge_was,
++             now, mv, soc, s_profile > 0 ? "written" : s_profile ? "unknown" : "not written, so by voltage", shown);
++}
++
++/* The CW2017 keeps the cell profile the stock firmware wrote; it's never written
++ * here. No USB or charger status reaches the ESP32. */
++/* The percentage at a cell voltage: an ordinary 4.2 V lithium cell's, not this one's own. Nearly flat in the middle, so
++ * 10 to 20 % off there is usual, and it can't tell charging, which reads high. */
++static int volts_pct(int mv)
++{
++    static const struct { uint16_t mv; uint8_t pct; } at[] = {
++        { 3270, 0 }, { 3610, 5 }, { 3690, 10 }, { 3710, 15 }, { 3730, 20 }, { 3770, 30 }, { 3800, 40 }, { 3840, 50 },
++        { 3870, 60 }, { 3950, 70 }, { 4020, 80 }, { 4110, 90 }, { 4200, 100 },
++    };
++    const int n = sizeof(at) / sizeof(at[0]);
++    if (mv <= at[0].mv) {
++        return at[0].pct;
++    }
++    for (int i = 1; i < n; i++) {
++        if (mv < at[i].mv) {
++            return at[i - 1].pct + (mv - at[i - 1].mv) * (at[i].pct - at[i - 1].pct) / (at[i].mv - at[i - 1].mv);
++        }
++    }
++    return at[n - 1].pct;
++}
++
++/* A gauge without its cell's profile gives no percentage of use: the voltage's then. Sound and the radio dip it, so it's
++ * averaged, and what's shown follows by 1 % a reading, once it's 2 % off (or at either end). */
++static int pct_by_volts(int mv)
++{
++    if (!s_volts) {
++        s_volts = mv * CW_SMOOTH;
++        return s_volts_pct = volts_pct(mv);
++    }
++    s_volts += mv - s_volts / CW_SMOOTH;
++    int pct = volts_pct(s_volts / CW_SMOOTH), off = pct - s_volts_pct;
++    if (off >= 2 || (off > 0 && pct == 100)) {
++        s_volts_pct++;
++    } else if (off <= -2 || (off < 0 && pct == 0)) {
++        s_volts_pct--;
++    }
++    return s_volts_pct;
+ }
+ 
+-/* The CW2017 keeps the cell profile the stock firmware wrote; only read it. No
+- * USB or charger status reaches the ESP32. */
+ static esp_err_t read_power(muse_power_t *out)
+ {
+     ESP_RETURN_ON_FALSE(s_gauge, ESP_ERR_NOT_FOUND, TAG, "no fuel gauge");
+@@ -486,7 +585,19 @@ static esp_err_t read_power(muse_power_t *out)
+     out->usb = false;
+     out->charging = false;
+     out->battery_mv = (int)((((v[0] & 0x3F) << 8 | v[1]) * 3125UL) / 10000);
+-    out->battery_pct = soc > 100 ? -1 : soc;
++    uint8_t flags;
++    if (s_profile < 0 && out->battery_mv >= CW_MIN_MV && gauge_read(CW_REG_FLAGS, &flags, 1) == ESP_OK) {
++        s_profile = flags >> 7;
++    }
++    if (out->battery_mv < CW_MIN_MV || s_profile < 0) {
++        out->battery_pct = -1;   /* no voltage yet: its percentage is no reading either, not an empty battery */
++    } else if (!s_profile) {
++        out->battery_pct = pct_by_volts(out->battery_mv);
++    } else {
++        out->battery_pct = soc > 100 || (!soc && out->battery_mv > CW_EMPTY_MV) ? -1 : soc;
++    }
++    out->battery_pct_unknown = out->battery_pct < 0;
++    gauge_report(out->battery_mv, soc, out->battery_pct);
+     return ESP_OK;
+ }
+ 
 diff --git a/esp32/components/muse/muse_chat_link.c b/esp32/components/muse/muse_chat_link.c
 index 18f04f3..e4e7b41 100644
 --- a/esp32/components/muse/muse_chat_link.c
@@ -256,11 +449,648 @@ index 18f04f3..e4e7b41 100644
      if (wait_ms > 0) {
          vTaskDelay(pdMS_TO_TICKS(wait_ms) ? pdMS_TO_TICKS(wait_ms) : 1);
      }
+diff --git a/esp32/components/muse/muse_menu.c b/esp32/components/muse/muse_menu.c
+index 61b2b65..f96dd46 100644
+--- a/esp32/components/muse/muse_menu.c
++++ b/esp32/components/muse/muse_menu.c
+@@ -18,6 +18,7 @@
+ #include "muse_menu.h"
+ 
+ #include <stdio.h>
++#include <stdlib.h>
+ #include <string.h>
+ 
+ #include "esp_app_desc.h"
+@@ -152,7 +153,11 @@ static const char *const ITEM_ACTIONS[ITEM_COUNT] = {
+     [ITEM_TEXT] = "Change",
+ #endif
+     [ITEM_PHONE] = "Toggle",
++#if CONFIG_MUSE_MENU_WIFI_PICK
++    [ITEM_WIFI] = "Open",
++#else
+     [ITEM_WIFI] = "Toggle",
++#endif
+ #if CONFIG_MUSE_VIDEO
+     [ITEM_CAMERA] = "Open",
+ #endif
+@@ -189,6 +194,9 @@ typedef enum {
+     VIEW_BATTERY,
+     VIEW_POWER,
+     VIEW_RESET,
++#if CONFIG_MUSE_MENU_WIFI_PICK
++    VIEW_WIFI,
++#endif
+ } view_t;
+ 
+ static QueueHandle_t s_keys;
+@@ -477,26 +485,229 @@ static int item_vis(int i)
+     return v;
+ }
+ 
++#if CONFIG_MUSE_MENU_WIFI_PICK
++static void refresh(void);
++static void show(view_t view);
++#endif
++
++/* Selects row v of the list as shown, scrolled by whole rows so none is ever cut in half. */
++static void select_row(int sel, int v)
++{
++    for (int i = 0; i < ITEM_COUNT; i++) {
++        lv_obj_set_style_bg_opa(s_rows[i], i == sel ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
++    }
++    if (v < s_first) {
++        s_first = v;
++    } else if (v >= s_first + s_visible_rows) {
++        s_first = v - s_visible_rows + 1;
++    }
++    lv_obj_scroll_to_y(s_list, s_first * s_row_h, LV_ANIM_OFF);
++}
++
++#if CONFIG_MUSE_MENU_WIFI_PICK
++/*
++ * The saved networks, on the menu's own rows (no LVGL objects of its own):
++ * one row each, then Wi-Fi on/off, then Back. A copy taken as the list opens,
++ * so rows stay put while joining a network moves it first among the saved.
++ * In memory only while it's open (VIEW_WIFI).
++ */
++static struct {
++    muse_wifi_saved_t nets[MUSE_WIFI_SAVED_MAX];
++    bool near[MUSE_WIFI_SAVED_MAX];   /* a scan since the list opened showed it */
++    int8_t n;
++    int8_t pick;        /* the one last chosen here, until it's joined; -1 none */
++    int8_t armed;       /* chosen once while not nearby: once more joins it */
++    bool left;          /* the network in use as pick was chosen is gone */
++    uint8_t scans;      /* asked for since the list opened */
++    uint32_t gen;       /* the scan results last read */
++} *s_wifi;
++#define WIFI_ROWS (s_wifi->n + 2)
++#define WIFI_SCAN_TRIES 5
++_Static_assert(ITEM_POWER >= MUSE_WIFI_SAVED_MAX + 2, "a menu row for each (Power off's is red)");
++
++/* Reads a new scan, or asks for one: never during a turn, whose sound and memory come first. */
++static void wifi_scan_tick(void)
++{
++    muse_wifi_ap_t one;
++    uint32_t gen;
++    muse_wifi_scan_results(&one, 1, &gen);
++    if (gen == s_wifi->gen) {
++        if (s_wifi->scans < WIFI_SCAN_TRIES && !muse_wifi_scanning() && !muse_voice_wifi_busy() &&
++            muse_wifi_scan() == ESP_OK) {
++            s_wifi->scans++;
++        }
++        return;
++    }
++    enum { APS = 16 };
++    muse_wifi_ap_t *aps = malloc(APS * sizeof(*aps));
++    if (!aps) {
++        return;
++    }
++    int n = muse_wifi_scan_results(aps, APS, &s_wifi->gen);
++    s_wifi->scans = WIFI_SCAN_TRIES;   /* one is enough */
++    for (int i = 0; i < s_wifi->n; i++) {
++        for (int k = 0; k < n; k++) {
++            s_wifi->near[i] |= !strcmp(aps[k].ssid, s_wifi->nets[i].ssid);
++        }
++    }
++    free(aps);
++}
++
++/* A network row's mark, and what Select does there. */
++static const char *wifi_mark(int i, const muse_wifi_status_t *w, const char **action)
++{
++    bool here = !strcmp(w->ssid, s_wifi->nets[i].ssid);
++    if (here && w->state == MUSE_WIFI_CONNECTED) {
++        *action = "Connected";
++        return LV_SYMBOL_OK;
++    }
++    if ((here && w->state == MUSE_WIFI_CONNECTING) || (i == s_wifi->pick && !s_wifi->left)) {
++        *action = "Joining";
++        return LV_SYMBOL_REFRESH;
++    }
++    if (i == s_wifi->pick) {   /* back on another, or looking for one */
++        *action = "Retry";
++        return LV_SYMBOL_CLOSE;
++    }
++    *action = i == s_wifi->armed ? "Try anyway" : "Connect";
++    return s_wifi->near[i] ? LV_SYMBOL_WIFI : "";
++}
++
++static void wifi_refresh(void)
++{
++    muse_wifi_status_t w;
++    muse_wifi_status(&w);
++    if (s_wifi->pick >= 0) {
++        s_wifi->left |= w.state != MUSE_WIFI_CONNECTED;
++        if (w.state == MUSE_WIFI_CONNECTED && !strcmp(w.ssid, s_wifi->nets[s_wifi->pick].ssid)) {
++            s_wifi->pick = -1;
++        }
++    }
++    wifi_scan_tick();
++    const char *action = "Back";
++    for (int i = 0; i < s_wifi->n; i++) {
++        const char *does;
++        lv_label_set_text(s_values[i], wifi_mark(i, &w, &does));
++        if (i == s_sel) {
++            action = does;
++        }
++    }
++    set_text(s_values[s_wifi->n], muse_settings_wifi_on() ? "On" : "Off");
++    if (s_sel == s_wifi->n) {
++        action = "Toggle";
++    }
++    set_text(s_title, muse_wifi_scanning() ? "WI-FI ..." : "WI-FI");
++    if (s_sel != s_shown_sel) {
++        select_row(s_sel, s_sel);
++        s_shown_sel = s_sel;
++    }
++    select_hint(action);
++}
++
++/* The menu's rows as the Wi-Fi list's (on), or its own again. */
++static void wifi_rows(bool on)
++{
++    for (int i = 0; i < ITEM_COUNT; i++) {
++        lv_obj_t *name = lv_obj_get_child(s_rows[i], 0);
++        lv_obj_set_flag(s_rows[i], LV_OBJ_FLAG_HIDDEN, on ? i >= WIFI_ROWS : !item_shown(i));
++        const lv_font_t *plain = lv_obj_get_style_text_font(s_values[i], 0);   /* the rows' own */
++        const lv_font_t *font = plain;
++        if (on && i < s_wifi->n) {
++            char ssid[MUSE_SSID_MAX * 3 + 1];
++            strlcpy(ssid, s_wifi->nets[i].ssid, sizeof(ssid));
++            muse_text_to_label(ssid, sizeof(ssid));
++            font = muse_lang_label_font(ssid, plain);
++            /* One line, cut with dots clear of the mark. */
++            lv_obj_set_size(name, lv_obj_get_content_width(s_list) - 3 * s_row_h / 2, lv_font_get_line_height(font));
++            lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
++            lv_label_set_text(name, ssid);
++        } else {
++            lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_WRAP);
++            lv_obj_set_size(name, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
++            lv_label_set_text(name, muse_lang_menu(!on ? ITEM_NAMES[i] : i == s_wifi->n ? "Wi-Fi" : "Back"));
++        }
++        lv_obj_set_style_text_font(name, font, 0);
++        lv_label_set_text(s_values[i], "");
++    }
++}
++
++static bool wifi_open(void)
++{
++    s_wifi = calloc(1, sizeof(*s_wifi));
++    if (!s_wifi) {
++        ESP_LOGW(TAG, "no memory for the Wi-Fi list");
++        return false;
++    }
++    s_wifi->n = (int8_t)muse_wifi_saved(s_wifi->nets, MUSE_WIFI_SAVED_MAX);
++    s_wifi->pick = s_wifi->armed = -1;
++    muse_wifi_ap_t one;
++    muse_wifi_scan_results(&one, 1, &s_wifi->gen);   /* an older scan says nothing of now */
++    s_sel = s_first = 0;
++    wifi_rows(true);
++    return true;
++}
++
++static void wifi_close(void)
++{
++    wifi_rows(false);
++    free(s_wifi);
++    s_wifi = NULL;
++}
++
++static void wifi_select(void)
++{
++    if (s_sel > s_wifi->n) {
++        show(VIEW_LIST);
++        return;
++    }
++    if (s_sel == s_wifi->n) {
++        s_wifi->pick = -1;
++        muse_settings_set_wifi_on(!muse_settings_wifi_on());
++        refresh();
++        return;
++    }
++    muse_wifi_status_t w;
++    muse_wifi_status(&w);
++    const muse_wifi_saved_t *net = &s_wifi->nets[s_sel];
++    if (w.state == MUSE_WIFI_CONNECTED && !strcmp(w.ssid, net->ssid)) {
++        return;   /* on it already */
++    }
++    if (!s_wifi->near[s_sel] && !net->hidden && s_wifi->armed != s_sel) {
++        /* Leaving a network that works for one no scan showed takes a second press. */
++        s_wifi->armed = (int8_t)s_sel;
++        refresh();
++        return;
++    }
++    ESP_LOGI(TAG, "join saved network %d of %d", s_sel + 1, s_wifi->n);
++    s_wifi->armed = -1;
++    s_wifi->pick = (int8_t)s_sel;
++    s_wifi->left = false;
++    if (!muse_settings_wifi_on()) {
++        muse_settings_set_wifi_on(true);
++    }
++    /* No password: a saved network keeps its own (app_wifi_set_credentials). It goes first among the saved ones and
++     * is joined once; if that fails, the keeper looks for any saved network in range, as after a lost connection. */
++    muse_settings_set_wifi(net->ssid, "");
++    refresh();
++}
++#endif
++
+ static void refresh(void)
+ {
+     char buf[256];   /* a page whose labels and names are UTF-8 (status_text) */
++#if CONFIG_MUSE_MENU_WIFI_PICK
++    if (s_view == VIEW_WIFI) {
++        wifi_refresh();
++        return;
++    }
++#endif
+     if (s_view == VIEW_LIST) {
+         for (int i = 0; i < ITEM_COUNT; i++) {
+             value_text(i, buf, sizeof(buf));
+             set_text(s_values[i], buf);
+         }
+         if (s_sel != s_shown_sel) {
+-            for (int i = 0; i < ITEM_COUNT; i++) {
+-                lv_obj_set_style_bg_opa(s_rows[i], i == s_sel ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+-            }
+-            /* Scroll by whole rows so none is ever cut in half. */
+-            int v = item_vis(s_sel);
+-            if (v < s_first) {
+-                s_first = v;
+-            } else if (v >= s_first + s_visible_rows) {
+-                s_first = v - s_visible_rows + 1;
+-            }
+-            lv_obj_scroll_to_y(s_list, s_first * s_row_h, LV_ANIM_OFF);
++            select_row(s_sel, item_vis(s_sel));
+             select_hint(ITEM_ACTIONS[s_sel]);
+             s_shown_sel = s_sel;
+         }
+@@ -517,11 +728,24 @@ static void refresh(void)
+ 
+ static void show(view_t view)
+ {
++    bool list = view == VIEW_LIST;
++#if CONFIG_MUSE_MENU_WIFI_PICK
++    if (view == VIEW_WIFI) {
++        if (!wifi_open()) {
++            return;   /* the menu stays as it is */
++        }
++        list = true;
++    } else if (s_view == VIEW_WIFI) {
++        wifi_close();
++        s_sel = ITEM_WIFI;   /* where it was opened from */
++        s_first = 0;
++    }
++#endif
+     s_view = view;
+     s_shown_sel = -1;
+     s_batt_shown_us = 0;
+-    lv_obj_set_flag(s_list, LV_OBJ_FLAG_HIDDEN, view != VIEW_LIST);
+-    lv_obj_set_flag(s_page_box, LV_OBJ_FLAG_HIDDEN, view == VIEW_LIST);
++    lv_obj_set_flag(s_list, LV_OBJ_FLAG_HIDDEN, !list);
++    lv_obj_set_flag(s_page_box, LV_OBJ_FLAG_HIDDEN, list);
+     lv_obj_scroll_to_y(s_page_box, 0, LV_ANIM_OFF);
+     bool danger = view == VIEW_POWER || view == VIEW_RESET;
+     muse_theme_set_style_text_color(s_hint_select, lv_color_hex(danger ? COLOR_DANGER : COLOR_TEXT), 0);
+@@ -683,12 +907,29 @@ static void handle(muse_menu_key_t key)
+                 s_sel = (s_sel + (key == MUSE_MENU_UP ? ITEM_COUNT - 1 : 1)) % ITEM_COUNT;
+             } while (!item_shown(s_sel));
+             refresh();
++#if CONFIG_MUSE_MENU_WIFI_PICK
++        } else if (key == MUSE_MENU_SELECT && s_sel == ITEM_WIFI) {
++            show(VIEW_WIFI);   /* a keyboard's left and right still turn it on and off */
++#endif
+         } else if (key == MUSE_MENU_SELECT) {
+             activate(s_sel, 1);
+         } else if ((key == MUSE_MENU_LEFT || key == MUSE_MENU_RIGHT) && s_sel <= ITEM_WIFI) {
+             activate(s_sel, key == MUSE_MENU_LEFT ? -1 : 1);
+         }
+         break;
++#if CONFIG_MUSE_MENU_WIFI_PICK
++    case VIEW_WIFI:
++        if (key == MUSE_MENU_DOWN || key == MUSE_MENU_UP) {
++            s_sel = (s_sel + (key == MUSE_MENU_UP ? WIFI_ROWS - 1 : 1)) % WIFI_ROWS;
++            s_wifi->armed = -1;
++            refresh();
++        } else if (key == MUSE_MENU_SELECT) {
++            wifi_select();
++        } else if (key == MUSE_MENU_BACK || key == MUSE_MENU_LEFT) {
++            show(VIEW_LIST);
++        }
++        break;
++#endif
+     case VIEW_STATUS:
+     case VIEW_BATTERY:
+         /* Up and Down scroll a page that runs past the screen, then go back. */
+@@ -891,6 +1132,11 @@ void muse_menu_close(void)
+     if (!s_root || s_view == VIEW_CLOSED) {
+         return;
+     }
++#if CONFIG_MUSE_MENU_WIFI_PICK
++    if (s_view == VIEW_WIFI) {
++        wifi_close();
++    }
++#endif
+     s_view = VIEW_CLOSED;
+     s_open = false;
+     lv_obj_add_flag(s_root, LV_OBJ_FLAG_HIDDEN);
+diff --git a/esp32/components/muse/muse_text.c b/esp32/components/muse/muse_text.c
+index 07649dc..3191dc1 100644
+--- a/esp32/components/muse/muse_text.c
++++ b/esp32/components/muse/muse_text.c
+@@ -45,12 +45,14 @@ static const struct {
+     { 0x00AB, "<<" },
+     { 0x00AD, "" },      /* soft hyphen */
+     { 0x00AE, "(R)" },
++    { 0x00AF, "-" },
+     { 0x00B0, "o" },     /* degree */
+     { 0x00B1, "+-" },
+     { 0x00B2, "2" },
+     { 0x00B3, "3" },
+     { 0x00B4, "'" },
+     { 0x00B5, "u" },     /* micro */
++    { 0x00B6, "P" },   /* pilcrow */
+     { 0x00B7, "." },     /* middle dot */
+     { 0x00B9, "1" },
+     { 0x00BB, ">>" },
+@@ -72,9 +74,17 @@ static const struct {
+     { 0x01A1, "o" },
+     { 0x01AF, "U" },
+     { 0x01B0, "u" },
++    { 0x01F8, "N" },   /* pinyin */
++    { 0x01F9, "n" },
+     { 0x02BC, "'" },     /* modifier apostrophe */
+     { 0x02C6, "^" },
+     { 0x02DC, "~" },
++    { 0x03A9, "ohm" },   /* ohm */
++    { 0x03B1, "a" },   /* Greek, as units and labels use it */
++    { 0x03B2, "b" },
++    { 0x03BC, "u" },   /* micro */
++    { 0x03C0, "pi" },
++    { 0x03C9, "w" },
+     { 0x115F, "" },      /* Hangul fillers, blank but boxes in the CJK font */
+     { 0x1160, "" },
+     { 0x2010, "-" },     /* hyphen */
+@@ -93,6 +103,7 @@ static const struct {
+     { 0x201E, "\"" },
+     { 0x201F, "\"" },
+     { 0x2020, "+" },     /* dagger */
++    { 0x2021, "++" },   /* double dagger */
+     { 0x2022, "*" },     /* bullet */
+     { 0x2023, ">" },
+     { 0x2024, "." },
+@@ -102,10 +113,12 @@ static const struct {
+     { 0x2028, " " },     /* line and paragraph separators */
+     { 0x2029, " " },
+     { 0x202F, " " },     /* narrow no-break space */
++    { 0x2030, "%o" },   /* per mille */
+     { 0x2032, "'" },     /* prime */
+     { 0x2033, "\"" },
+     { 0x2039, "<" },
+     { 0x203A, ">" },
++    { 0x203B, "*" },   /* reference mark */
+     { 0x203C, "!!" },
+     { 0x2044, "/" },
+     { 0x2047, "??" },
+@@ -113,30 +126,73 @@ static const struct {
+     { 0x2049, "!?" },
+     { 0x205F, " " },
+     { 0x2060, "" },      /* word joiner */
++    { 0x20A9, "W" },   /* won */
++    { 0x20AB, "d" },   /* dong */
+     { 0x20AC, "EUR" },
++    { 0x20B9, "Rs" },   /* rupee */
++    { 0x20BF, "BTC" },
++    { 0x2103, "oC" },   /* degrees */
++    { 0x2109, "oF" },
++    { 0x2116, "No" },
+     { 0x2122, "TM" },
++    { 0x2126, "ohm" },
++    { 0x2139, "i" },   /* information */
+     { 0x2190, "<-" },    /* arrows */
+     { 0x2191, "^" },
+     { 0x2192, "->" },
+     { 0x2193, "v" },
+     { 0x2194, "<->" },
++    { 0x2195, "^v" },   /* more arrows */
++    { 0x2196, "<-" },
++    { 0x2197, "->" },
++    { 0x2198, "->" },
++    { 0x2199, "<-" },
+     { 0x21D0, "<=" },
+     { 0x21D2, "=>" },
+     { 0x21D4, "<=>" },
++    { 0x21E7, "^" },
++    { 0x21E8, "->" },
+     { 0x2212, "-" },     /* minus */
+     { 0x2215, "/" },
+     { 0x2217, "*" },
++    { 0x221A, "V" },   /* square root */
++    { 0x221E, "oo" },   /* infinity */
++    { 0x2234, ":." },   /* therefore */
++    { 0x2235, ".:" },   /* because */
+     { 0x2248, "~" },
+     { 0x2260, "!=" },
++    { 0x2261, "==" },
+     { 0x2264, "<=" },
+     { 0x2265, ">=" },
++    { 0x25B2, "^" },   /* triangles */
++    { 0x25B3, "^" },
++    { 0x25B6, ">" },
++    { 0x25B7, ">" },
++    { 0x25BA, ">" },
++    { 0x25BC, "v" },
++    { 0x25BD, "v" },
++    { 0x25C0, "<" },
++    { 0x25C1, "<" },
++    { 0x25C4, "<" },
++    { 0x25CB, "o" },   /* circle */
+     { 0x2713, "v" },     /* check marks and crosses */
+     { 0x2714, "v" },
+     { 0x2717, "x" },
+     { 0x2718, "x" },
++    { 0x27F5, "<-" },
++    { 0x27F6, "->" },
+     { 0x3164, "" },      /* Hangul filler */
++    { 0x338E, "mg" },   /* units in one character */
++    { 0x338F, "kg" },
++    { 0x339C, "mm" },
++    { 0x339D, "cm" },
++    { 0x339E, "km" },
++    { 0x33A1, "m2" },
++    { 0x33C4, "cc" },
++    { 0xFE30, ":" },   /* upright forms */
+     { 0xFEFF, "" },      /* byte order mark */
+     { 0xFFA0, "" },      /* halfwidth Hangul filler */
++    { 0xFFFD, "?" },   /* a character lost on the way */
+ };
+ 
+ /* U+00C0-017F by their plain letter; '_' where STAND_INS has two. */
+@@ -173,6 +229,45 @@ static int32_t decode(const unsigned char *s, size_t *len)
+     return i == n ? cp : -1;
+ }
+ 
++/* A numbered bullet or list mark: "(1)" to "(9)", "10." to "20."; a figure for the small raised and lowered ones. */
++static bool numbered(int32_t cp, char out[4])
++{
++    static const struct {
++        uint16_t from, to;
++        uint8_t first;
++    } RUNS[] = {
++        { 0x2460, 0x2473, 1 }, { 0x2474, 0x2487, 1 }, { 0x24EA, 0x24EA, 0 }, { 0x2776, 0x277F, 1 },
++        { 0x2780, 0x2789, 1 }, { 0x278A, 0x2793, 1 }, { 0x3220, 0x3229, 1 }, { 0x3280, 0x3289, 1 },
++    };
++    for (size_t i = 0; i < sizeof(RUNS) / sizeof(RUNS[0]); i++) {
++        if (cp >= RUNS[i].from && cp <= RUNS[i].to) {
++            unsigned n = RUNS[i].first + (unsigned)(cp - RUNS[i].from);
++            out[0] = n < 10 ? '(' : '0' + n / 10;
++            out[1] = '0' + n % 10;
++            out[2] = n < 10 ? ')' : '.';
++            out[3] = '\0';
++            return true;
++        }
++    }
++    if ((cp >= 0x2074 && cp <= 0x2079) || (cp >= 0x2080 && cp <= 0x2089) || cp == 0x2070) {
++        out[0] = '0' + (cp & 0xF);
++        out[1] = '\0';
++        return true;
++    }
++    static const char ROMAN[12][4] = { "I", "II", "III", "IV", "V", "VI", "VII", "8", "IX", "X", "XI", "XII" };
++    if (cp >= 0x2160 && cp <= 0x217F && (cp & 0xF) < 12) {
++        strlcpy(out, ROMAN[cp & 0xF], 4);
++        return true;
++    }
++    return false;
++}
++
++/* U+FE50-FE6B, small forms of ASCII punctuation. */
++static const char SMALL_FORMS[] = ",,. ;:?!-(){}()#&*+-<>= \\$%@";
++
++/* U+01CD-01DC, pinyin's third tone and the tones of u with two dots. */
++static const char PINYIN[] = "AaIiOoUuUuUuUuUu";
++
+ static const char *stand_in(int32_t cp)
+ {
+     size_t lo = 0, hi = sizeof(STAND_INS) / sizeof(STAND_INS[0]);
+@@ -193,6 +288,10 @@ static const char *stand_in(int32_t cp)
+     if ((cp >= 0x0300 && cp <= 0x036F)      /* accents typed after their letter */
+         || (cp >= 0x200B && cp <= 0x200F)   /* zero-width spaces and joiners, direction marks */
+         || cp == 0x20E3                     /* keycap */
++        || cp == 0x061C || (cp >= 0x202A && cp <= 0x202E) || (cp >= 0x2061 && cp <= 0x206F)   /* directions, invisible */
++        || (cp >= 0x2300 && cp <= 0x23FF)   /* clocks, media keys */
++        || cp == 0x24C2 || cp == 0x2934 || cp == 0x2935 || cp == 0x3297 || cp == 0x3299   /* emoji elsewhere */
++        || (cp >= 0xE000 && cp <= 0xF8FF)   /* private use */
+         || (cp >= 0x2600 && cp <= 0x27BF)   /* symbols and dingbats */
+         || (cp >= 0x2B00 && cp <= 0x2BFF)   /* more arrows, stars */
+         || (cp >= 0xFE00 && cp <= 0xFE0F)   /* emoji or text style */
+@@ -200,6 +299,15 @@ static const char *stand_in(int32_t cp)
+         || (cp >= 0xE0000 && cp <= 0xE007F)) {
+         return "";
+     }
++    if (cp >= 0x2500 && cp <= 0x257F) {   /* box drawing */
++        return cp == 0x2500 || cp == 0x2501 ? "-" : cp == 0x2502 || cp == 0x2503 ? "|" : "+";
++    }
++    if (cp >= 0x2580 && cp <= 0x259F) {   /* blocks */
++        return "#";
++    }
++    if (cp >= 0x25A0 && cp <= 0x25FF) {   /* other shapes: bullets */
++        return "*";
++    }
+     return NULL;
+ }
+ 
+@@ -219,6 +327,19 @@ int muse_text_ascii(const char *s, size_t *len, char out[4])
+         out[1] = '\0';
+         return 1;
+     }
++    if (cp >= 0x01CD && cp <= 0x01DC) {
++        out[0] = PINYIN[cp - 0x01CD];
++        out[1] = '\0';
++        return 1;
++    }
++    if (cp >= 0xFE50 && cp <= 0xFE6B) {
++        out[0] = SMALL_FORMS[cp - 0xFE50];
++        out[1] = '\0';
++        return 1;
++    }
++    if (numbered(cp, out)) {
++        return (int)strlen(out);
++    }
+     const char *a = stand_in(cp);
+     if (!a) {
+         return -1;
+@@ -336,7 +457,37 @@ static size_t drop_joined(char *p, size_t n, const char *s)
+ }
+ #endif
+ 
+-static void fold(char *s, size_t cap, bool keep_latin, bool keep_emoji)
++#if CONFIG_MUSE_CJK_FONT_NOTO_TC && CONFIG_MUSE_LINK_REPLY_VOICE
++#include "reply_voice/muse_text_han.h"
++#endif
++
++/* The character at p, len bytes long: a simplified hanzi the caption's font lacks becomes the traditional one, as long and
++ * as wide. Muse may write down what it heard in Mandarin in simplified ones. */
++static void traditional(char *p, size_t len)
++{
++#if CONFIG_MUSE_CJK_FONT_NOTO_TC && CONFIG_MUSE_LINK_REPLY_VOICE
++    if (len != 3) return;   /* all in the table are */
++    int32_t cp = decode((const unsigned char *)p, &len);
++    size_t lo = 0, hi = sizeof(HAN) / sizeof(HAN[0]);
++    while (lo < hi) {
++        size_t mid = (lo + hi) / 2;
++        if (HAN[mid][0] < cp) {
++            lo = mid + 1;
++        } else {
++            hi = mid;
++        }
++    }
++    if (lo == sizeof(HAN) / sizeof(HAN[0]) || HAN[lo][0] != cp) return;
++    p[0] = 0xE0 | HAN[lo][1] >> 12;
++    p[1] = 0x80 | (HAN[lo][1] >> 6 & 0x3F);
++    p[2] = 0x80 | (HAN[lo][1] & 0x3F);
++#else
++    (void)p;
++    (void)len;
++#endif
++}
++
++static void fold(char *s, size_t cap, bool keep_latin, bool keep_emoji, bool caption)
+ {
+     size_t n = strlen(s);
+ #if CONFIG_MUSE_EMOJI
+@@ -357,6 +508,7 @@ static void fold(char *s, size_t cap, bool keep_latin, bool keep_emoji)
+         int alen = keep_latin && latin_letter(decode((const unsigned char *)p, &len)) ? -1
+                                                                                      : muse_text_ascii(p, &len, a);
+         if (alen < 0) {
++            if (caption) traditional(p, len);
+             p += len;
+             continue;
+         }
+@@ -378,17 +530,17 @@ static void fold(char *s, size_t cap, bool keep_latin, bool keep_emoji)
+ 
+ void muse_text_to_ascii(char *s, size_t cap)
+ {
+-    fold(s, cap, false, false);
++    fold(s, cap, false, false, false);
+ }
+ 
+ void muse_text_to_caption(char *s, size_t cap)
+ {
+-    fold(s, cap, s_keep_latin, true);
++    fold(s, cap, s_keep_latin, true, true);
+ }
+ 
+ void muse_text_to_label(char *s, size_t cap)
+ {
+-    fold(s, cap, s_keep_latin, false);
++    fold(s, cap, s_keep_latin, false, false);
+ }
+ 
+ const char *muse_text_showable(const char *text, char *buf, size_t cap)
 diff --git a/esp32/components/muse/muse_ui.c b/esp32/components/muse/muse_ui.c
-index 03eab01..8a80b67 100644
+index 03eab01..d488204 100644
 --- a/esp32/components/muse/muse_ui.c
 +++ b/esp32/components/muse/muse_ui.c
-@@ -1545,6 +1545,18 @@ static const lv_font_t *latin_caption_font(void)
+@@ -1545,6 +1545,33 @@ static const lv_font_t *latin_caption_font(void)
  }
  #endif
  
@@ -276,10 +1106,25 @@ index 03eab01..8a80b67 100644
 +}
 +#endif
 +
++#if CONFIG_MUSE_LINK_REPLY_VOICE && CONFIG_MUSE_CJK_FONT_NOTO_TC && !CONFIG_MUSE_LATIN_FONT && !CONFIG_MUSE_EMOJI
++/* 500 hanzi more than the font has, after it. A CJK character neither has shows as the geta mark, one cell wide, which
++ * printers set for a missing character. */
++LV_FONT_DECLARE(muse_font_tc_more_16)
++#define CJK_MORE 1
++static bool more_glyph(const lv_font_t *font, lv_font_glyph_dsc_t *g, uint32_t letter, uint32_t next)
++{
++    if (lv_font_get_glyph_dsc_fmt_txt(font, g, letter, next)) return true;
++    bool cjk = (letter >= 0x1100 && letter <= 0x11FF) || (letter >= 0x2E80 && letter <= 0x9FFF)
++               || (letter >= 0xAC00 && letter <= 0xD7AF) || (letter >= 0xF900 && letter <= 0xFAFF)
++               || (letter >= 0xFF00 && letter <= 0xFFEF) || (letter >= 0x20000 && letter <= 0x3FFFF);
++    return cjk && lv_font_get_glyph_dsc_fmt_txt(font, g, 0x3013, 0);
++}
++#endif
++
  /* unscii-16 for captions and replies; with CONFIG_MUSE_CJK_FONT, a copy that
   * falls back to Unifont's 16x16 CJK, the same cell, for what unscii lacks.
   * With CONFIG_MUSE_CJK_FONT_24, Noto Sans KR at 24 px is the caption font
-@@ -1571,6 +1583,10 @@ static const lv_font_t *caption_font(void)
+@@ -1571,11 +1598,23 @@ static const lv_font_t *caption_font(void)
      static lv_font_t font;
      if (!font.get_glyph_dsc) {
          font = lv_font_unscii_16;
@@ -290,7 +1135,20 @@ index 03eab01..8a80b67 100644
  #if CONFIG_MUSE_EMOJI
          font.fallback = &muse_font_emoji_16;
  #endif
-@@ -4112,7 +4128,11 @@ static void update_chrome(float now)
+ #if CONFIG_MUSE_CJK_FONT
+         font.fallback = &CJK_FONT;
++#ifdef CJK_MORE
++        static lv_font_t main_cjk, more_cjk;
++        more_cjk = muse_font_tc_more_16;
++        more_cjk.get_glyph_dsc = more_glyph;
++        main_cjk = CJK_FONT;
++        main_cjk.fallback = &more_cjk;
++        font.fallback = &main_cjk;
++#endif
+ #if CONFIG_MUSE_LATIN_FONT || CONFIG_MUSE_EMOJI
+         static lv_font_t cjk;   /* and a copy of that for accented letters and emoji among CJK */
+         cjk = CJK_FONT;
+@@ -4112,7 +4151,11 @@ static void update_chrome(float now)
          } else if (h.state != MUSE_CHAT_TESTING) {
              s_vm_unreachable = false;
          }
@@ -317,6 +1175,177 @@ index 5afe283..745a9d0 100644
  static int64_t s_vm_wake_due_us;   // no wake of any VM before (the floor)
  static vm_wake_hold_t s_vm_wake_holds[VM_WAKE_VMS];
  static unsigned s_vm_wake_for_setup;   // the pairing the floor and the holds are for
+diff --git a/esp32/main/muse_glue.c b/esp32/main/muse_glue.c
+index a2472e1..3717391 100644
+--- a/esp32/main/muse_glue.c
++++ b/esp32/main/muse_glue.c
+@@ -105,6 +105,7 @@ static const char *TAG = "link.muse";
+ #define KEEP_RELOAD     BIT3    // Link may have changed the saved networks
+ #define KEEP_PROXY      BIT5    // persist a per-network proxy on the keeper
+ #define KEEP_FORGET     BIT4    // forget the networks marked in s_saved
++#define KEEP_SCAN       BIT6    // scan for the button menu's network list (CONFIG_MUSE_MENU_WIFI_PICK)
+ 
+ #define CONNECT_TIMEOUT_MS 20000
+ #define RETRY_MIN_US (5LL * 1000 * 1000)
+@@ -210,6 +211,34 @@ static bool load_creds(void) {
+     return changed;
+ }
+ 
++#if CONFIG_MUSE_MENU_WIFI_PICK
++// The network left for the one just chosen (keeper only). If that can't be
++// joined, this one is next: a look at whatever is in range tries the strongest
++// first and has time for two or three, so it might never get to this one.
++static char s_back[MUSE_SSID_MAX + 1];
++static bool saved_locked(const char *ssid);
++
++static void back_note(void) {
++    wifi_ap_record_t ap;
++    s_back[0] = '\0';
++    if (s_chosen && esp_wifi_sta_get_ap_info(&ap) == ESP_OK) strlcpy(s_back, (const char *)ap.ssid, sizeof(s_back));
++}
++
++// Puts it first again, with its saved password; true if it's to be joined now.
++// It stays noted until a join works: another one may be chosen meanwhile.
++static bool back_take(void) {
++    char ssid[MUSE_SSID_MAX + 1];
++    strlcpy(ssid, s_back, sizeof(ssid));
++    portENTER_CRITICAL(&s_lock);
++    bool ok = ssid[0] && !s_editing && saved_locked(ssid) && strcmp(ssid, s_ssid) != 0;
++    portEXIT_CRITICAL(&s_lock);
++    if (!ok || !app_setup_gate_try()) return false;
++    app_wifi_set_credentials(ssid, "", false);
++    app_setup_gate_give();
++    return true;
++}
++#endif
++
+ // The first saved network not about to be forgotten.
+ static void first_ssid_locked(char *out, size_t cap) {
+     for (int i = 0; i < s_saved_count; i++) {
+@@ -413,6 +442,34 @@ static bool saved_locked(const char *ssid) {
+     return false;
+ }
+ 
++static void take_scan(const wifi_scan_entry_t *found, int n);
++
++#if CONFIG_MUSE_MENU_WIFI_PICK
++// On the keeper, between joins: no task (and no 4 KB stack) of its own. The
++// saved networks stay in the results however weak: they're what the list shows.
++static void keeper_scan(void) {
++    struct {
++        wifi_scan_entry_t found[SCAN_MAX];
++        char names[MUSE_WIFI_SAVED_MAX][MUSE_SSID_MAX + 1];
++        const char *keep[MUSE_WIFI_SAVED_MAX];
++    } *w = malloc(sizeof(*w));
++    int n = -1, saved = 0;
++    if (w) {
++        portENTER_CRITICAL(&s_lock);
++        for (int i = 0; i < s_saved_count; i++) {
++            if (s_saved[i].forgotten) continue;
++            strlcpy(w->names[saved], s_saved[i].ssid, sizeof(w->names[0]));
++            w->keep[saved] = w->names[saved];
++            saved++;
++        }
++        portEXIT_CRITICAL(&s_lock);
++        n = wifi_mgr_scan_keeping(w->found, SCAN_MAX, 0, NULL, w->keep, saved);
++        take_scan(w->found, n);
++    }
++    free(w);
++    s_scanning = false;
++}
++#else
+ /* muse_stack.h: the Wi-Fi scan's task, started again for each scan. */
+ static muse_task_slot_t s_scan_slot;
+ 
+@@ -420,6 +477,14 @@ static void scan_task(void *arg) {
+     (void)arg;
+     wifi_scan_entry_t found[SCAN_MAX];
+     int n = wifi_mgr_scan(found, SCAN_MAX, 0, NULL);
++    take_scan(found, n);
++    s_scanning = false;
++    stack_monitor_record(NULL);
++    MUSE_TASK_END();
++}
++#endif
++
++static void take_scan(const wifi_scan_entry_t *found, int n) {
+     if (n >= 0) {
+         int64_t now = esp_timer_get_time();
+         portENTER_CRITICAL(&s_lock);
+@@ -437,9 +502,6 @@ static void scan_task(void *arg) {
+     } else {
+         ESP_LOGI(TAG, "no scan; the radio was busy");   // the last results stand
+     }
+-    s_scanning = false;
+-    stack_monitor_record(NULL);
+-    MUSE_TASK_END();
+ }
+ #endif
+ 
+@@ -455,12 +517,17 @@ static esp_err_t op_wifi_scan(void) {
+     if (!(xEventGroupGetBits(s_ready) & BIT_LINK) || s_joining) return ESP_ERR_INVALID_STATE;
+     if (s_scanning) return ESP_OK;
+     s_scanning = true;
++#if CONFIG_MUSE_MENU_WIFI_PICK
++    keeper_kick(KEEP_SCAN);
++    return ESP_OK;
++#else
+     if (muse_task_slot_run(&s_scan_slot, scan_task, "muse_scan", 4096, NULL, 4, NULL, tskNO_AFFINITY) != pdPASS) {
+         s_scanning = false;
+         return ESP_ERR_NO_MEM;
+     }
+     return ESP_OK;
+ #endif
++#endif
+ }
+ 
+ static bool op_wifi_scanning(void) {
+@@ -745,6 +812,9 @@ static void keeper_task(void *arg) {
+             away_backoff = AWAY_MIN_US;
+         }
+         if (pending & KEEP_PROXY) save_proxy(&next_try);
++#if CONFIG_MUSE_MENU_WIFI_PICK
++        if (pending & KEEP_SCAN) keeper_scan();
++#endif
+         if (pending & KEEP_RELOAD) {
+             // Link saves a network it has already joined (provisioning), so
+             // don't treat that as a change to rejoin: dropping Wi-Fi mid-setup
+@@ -817,6 +887,9 @@ static void keeper_task(void *arg) {
+             }
+         } else if (!WIFI_OVERRIDE && wifi_mgr_is_connected() && joined_gen != s_creds_gen) {
+             ESP_LOGI(TAG, "wifi network changed; rejoining");
++#if CONFIG_MUSE_MENU_WIFI_PICK
++            back_note();
++#endif
+             wifi_mgr_disconnect();
+             next_try = 0;
+         } else if (wifi_mgr_is_connected()) {
+@@ -850,6 +923,9 @@ static void keeper_task(void *arg) {
+                 joined_gen = gen;
+                 // Joining a network moves it first.
+                 reload_creds(&joined_gen);
++#if CONFIG_MUSE_MENU_WIFI_PICK
++                s_back[0] = '\0';
++#endif
+                 backoff = RETRY_MIN_US;
+                 away_backoff = AWAY_MIN_US;
+             } else if (r == APP_WIFI_NOT_NEARBY) {
+@@ -871,6 +947,15 @@ static void keeper_task(void *arg) {
+                 int64_t wait = muse_state_asleep() || backoff < RETRY_AWAKE_MAX_US ? backoff : RETRY_AWAKE_MAX_US;
+                 next_try = now + wait;
+                 backoff = backoff * 2 > RETRY_MAX_US ? RETRY_MAX_US : backoff * 2;
++#if CONFIG_MUSE_MENU_WIFI_PICK
++                if (first && back_take()) {
++                    ESP_LOGI(TAG, "back to the network in use before");
++                    reload_creds(&joined_gen);
++                    s_chosen = true;
++                    next_try = now;
++                    backoff = RETRY_MIN_US;
++                }
++#endif
+             } else {
+                 // Another setup operation had the radio; soon, as it was.
+                 s_chosen = s_chosen || first;
 diff --git a/esp32/main/noise_control.cpp b/esp32/main/noise_control.cpp
 index e6b6bd5..a6834f0 100644
 --- a/esp32/main/noise_control.cpp

@@ -15,4 +15,5 @@ git -C "$SDK" apply "$ROOT/patch/muse-gadget-sdk-link-reply-voice.patch"
 V="$SDK/esp32/components/muse/reply_voice"
 mkdir -p "$V"
 cp "$ROOT"/component/* "$V/"
+cp "$SDK/esp32/components/muse/fonts/LICENSE-noto-cjk.txt" "$V/"   # the added characters' too: scripts/licenses.py looks beside them
 "$ROOT/scripts/fetch_decoder.sh" "$V/pvmp3"

@@ -3,8 +3,10 @@ CONFIG_MUSE_LINK_REPLY_VOICE=y
 # Captions in Chinese (Traditional), Japanese kana; flash only. Simplified: CONFIG_MUSE_CJK_FONT_NOTO=y instead.
 CONFIG_MUSE_CJK_FONT=y
 CONFIG_MUSE_CJK_FONT_NOTO_TC=y
+# The menu's Wi-Fi lists the saved networks to choose from, instead of only on and off.
+CONFIG_MUSE_MENU_WIFI_PICK=y
 
-# Memory. Speech needs 21 to 46 KB of heap while it's said, more than the SDK's own settings leave with room for Link.
+# Memory. Speech takes about 44 KB of heap while it's said (8 KB ring, 14 KB decoder, 21 to 23 KB for Link), more than the SDK's own settings leave with room for Link.
 # None of this touches the SDK's code; all but the drawing thread's stack have run on this board in an earlier build.
 # The board is never an access point.
 CONFIG_ESP_WIFI_SOFTAP_SUPPORT=n

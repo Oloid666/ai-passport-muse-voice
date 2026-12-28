@@ -11,12 +11,16 @@ This work changes and builds on the Muse Gadget SDK:
   https://github.com/meta/muse-gadget-sdk
 The Jollybot avatar in the Muse Gadget SDK is Meta's character. The Apache License does not cover it, and this project
 does not relicense it.
-patch/ holds the changes to its files; scripts/apply.sh downloads the SDK itself. These six are changed:
+patch/ holds the changes to its files; scripts/apply.sh downloads the SDK itself. These ten are changed:
   esp32/components/muse/CMakeLists.txt
   esp32/components/muse/Kconfig
+  esp32/components/muse/boards/board_ai_passport.c
   esp32/components/muse/muse_chat_link.c
+  esp32/components/muse/muse_menu.c
+  esp32/components/muse/muse_text.c
   esp32/components/muse/muse_ui.c
   esp32/main/app.c
+  esp32/main/muse_glue.c
   esp32/main/noise_control.cpp
 and the folder esp32/components/muse/reply_voice/ is added: component/, and the MP3 decoder below.
 
@@ -30,11 +34,18 @@ which includes software from the OpenCore MP3 decoder library (opencore-mp3dec):
   Licensed under the Apache License, Version 2.0
   https://android.googlesource.com/platform/external/opencore/
 
-The firmware's Chinese and Japanese captions are a subset of Noto Sans TC Medium, from the Muse Gadget SDK:
+The firmware's Chinese and Japanese captions are a subset of Noto Sans TC Medium, from the Muse Gadget SDK, and 500 more
+characters of it (component/muse_font_tc_more_16.c):
   Copyright 2014-2021 Adobe (http://www.adobe.com/)
   Licensed under the SIL Open Font License, Version 1.1
   https://github.com/notofonts/noto-cjk
   The license's text is LICENSE-noto-cjk.txt, beside the firmware's files (esp32/components/muse/fonts/ in the SDK).
+
+The table that shows Simplified Chinese as Traditional (component/muse_text_han.h) is made from OpenCC's dictionaries, by way
+of opencc-data 1.4.2, and holds only a part of them:
+  Copyright 2010-2025 Carbo Kuo and contributors
+  Licensed under the Apache License, Version 2.0
+  https://github.com/BYVoid/OpenCC
 
 Its menus and other screens use Montserrat Medium, from LVGL and the Muse Gadget SDK:
   Copyright 2011 The Montserrat Project Authors (https://github.com/JulietaUla/Montserrat)
@@ -46,9 +57,9 @@ The symbols in LVGL's Montserrat are from Font Awesome Free 5:
   Licensed under the SIL Open Font License, Version 1.1
   The license's text is in THIRD-PARTY-LICENSES.txt, beside the firmware's files.
 
+The drawings in images/ are this project's own work, under the Apache License, Version 2.0 (see LICENSE). They are
+diagrams drawn from scratch and show no trademark, product photograph or Meta character.
+
 The firmware also includes ESP-IDF, FreeRTOS, lwIP, LVGL and the other components the Muse Gadget SDK uses, each under
 its own license. THIRD-PARTY-LICENSES.txt, beside the firmware's files, has all that are in it and their licenses' text.
 scripts/licenses.py writes it from the linker's own list.
-
-The drawings in images/ are this project's own work, under the Apache License, Version 2.0 (see LICENSE). They are
-diagrams drawn from scratch and show no trademark, product photograph or Meta character.
