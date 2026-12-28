@@ -4,6 +4,16 @@ Firmware for the FoloToy AI Passport (ESP32-C3) that says Muse's replies aloud. 
 
 To install a ready-made firmware instead of changing it, follow `FLASH.md`.
 
+## On another ESP32-C3 board
+
+If the person has a different C3 board (a XiaoZhi/小智 board, say), start by reading `OTHER-C3.md`: it is the
+direction, with the memory budget, what is board-independent, and what to measure. Before any code, answer three things
+for their board: **can it run this** (mic, speaker, ≥4 MB flash, a button, and enough contiguous heap for a reply),
+**what's missing**, and **what you're not sure of** — then discuss the changes. Only the pins, button, screen and battery
+gauge should change (one board file plus `sdkconfig.voice`); keep the audio and memory handling as they are. **Never touch
+eFuses** (some boards' stock firmware blows a one-way fuse at boot), back up the whole chip first, and ask before any write.
+We have only run this on the AI Passport and do not support boards one by one.
+
 ## Never
 
 - **Never write to or erase the card (`write-flash`, `erase-flash`) without asking.** Say which file goes to which address and what it wipes, and wait for a yes. Every time.

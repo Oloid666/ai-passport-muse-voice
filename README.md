@@ -1,4 +1,4 @@
-# Muse's voice on the FoloToy AI Passport
+# Muse talks out loud on an ESP32-C3 with no PSRAM (FoloToy AI Passport)
 
 [繁體中文](README.zh-TW.md)
 
@@ -6,7 +6,33 @@ The [FoloToy AI Passport](https://ai-passport.folotoy.cn/) is a small wearable c
 
 This adds one thing: the reply **spoken aloud, in Muse's own voice**. No computer in between: the card asks Muse's server for the speech and plays it as it arrives.
 
+**Which board?**
+- **FoloToy AI Passport** — flash a ready-made build and talk to Muse. Start at [FLASH.md](FLASH.md).
+- **Another ESP32-C3 board** — how it fits and where the limits are, for you and your AI. See [OTHER-C3.md](OTHER-C3.md). We've only run this on the AI Passport, and we don't support boards one by one.
+
+![Two drawings side by side. Left: an ocean labelled ESP32-S3 plus external RAM, 8,630 KB, an estimate, about 22 times this card. Right: a bathtub filled to the brim, labelled ESP32-C3, no PSRAM, 385 KB. Meta's official firmware of December 16 takes 380 KB of it and leaves 5 KB, not enough to talk.](images/ocean-bathtub-en.png)
+
+An ESP32-S3 board with external RAM has roughly 8,630 KB of memory (an estimate). This card's ESP32-C3 has 385 KB and no PSRAM. The SDK's official firmware of 16 December 2026 used about 380 KB of that: 5 KB was left once it had connected, too little to talk. Meta has since merged fixes for connecting and talking, so today's official firmware does better.
+
+There are probably 100 million or more ESP32-C3 chips out there (our rough guess; [Espressif reports 1.5 billion+ chips across all models](https://www.espressif.com/en/company/about-espressif)). That's why this is worth trying, not a promise that they'll all work: we've only run it on this one card, and a board also needs a microphone, a speaker and enough flash.
+
+![The same bathtub before and after. Before, with the official firmware of December 16: 380 KB used, 5 KB free. Now, with this repo: 323 KB used, 62 KB free. Three steps: play as it arrives, switch off extras, keep one big gap.](images/how-it-fits-en.png)
+
+With this firmware, about 62 KB is free once connected (61 KB on v0.1.0), so about 323 KB is in use (measured on one card). Three things make the voice fit:
+
+1. **Play as it arrives.** The whole reply is never stored.
+2. **Switch off extras** that this card doesn't use.
+3. **Keep one big gap.** The secure connection needs about 8.4 KB in one piece; lots of little gaps don't help.
+
 **Status: first release.** Tried on one card so far.
+
+## How this started
+
+On 16 December I put the official firmware on this card and pressed the button. Red text: `CAN'T REACH MUSE`. The docs are plain about it too: this card can't hold its own voice session, so replies are text.
+
+I have zero years of software experience. I took that personally.
+
+So an AI and I went through the memory piece by piece. Ten days later, the changes that let this card connect and talk ([#913](https://github.com/meta/muse-gadget-sdk/pull/913), [#930](https://github.com/meta/muse-gadget-sdk/pull/930)) had been merged into Meta's SDK. Speaking the reply aloud is my own addition. It isn't in the official SDK, so it lives here.
 
 ## Five things to know first
 
@@ -197,3 +223,17 @@ CJSON_SOURCE_DIR=<cJSON> test/run.sh work/muse-gadget-sdk
 The character on the screen is Meta's. It isn't covered by this project's license, and we haven't been given permission for it. If its owner asks, we'll take it out.
 
 Everything else we wrote is Apache-2.0, as the SDK. [NOTICE](NOTICE) lists what it's built on.
+
+## What's next
+
+Written, but not fully tested yet, so not in the release:
+
+- choosing a saved Wi-Fi network from the menu
+- a battery level that isn't stuck at 0%
+- 500 more Traditional Chinese characters in captions
+
+No dates. We don't plan to support other boards one by one, but if you get one talking, open an issue and tell us which.
+
+## Did it talk?
+
+A ⭐ helps the next person whose AI said no find this. Videos go up on [YouTube](https://www.youtube.com/@Oloid1664).

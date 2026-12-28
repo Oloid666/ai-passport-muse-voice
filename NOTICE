@@ -49,3 +49,6 @@ The symbols in LVGL's Montserrat are from Font Awesome Free 5:
 The firmware also includes ESP-IDF, FreeRTOS, lwIP, LVGL and the other components the Muse Gadget SDK uses, each under
 its own license. THIRD-PARTY-LICENSES.txt, beside the firmware's files, has all that are in it and their licenses' text.
 scripts/licenses.py writes it from the linker's own list.
+
+The drawings in images/ are this project's own work, under the Apache License, Version 2.0 (see LICENSE). They are
+diagrams drawn from scratch and show no trademark, product photograph or Meta character.
