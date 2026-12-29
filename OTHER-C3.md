@@ -79,6 +79,8 @@ plus one config, the way this SDK already expects one file per board.
 
 ## Will your board fit?
 
+In a hurry? [CHECK-BOARD.md](CHECK-BOARD.md) is the five-minute version: read-only commands, and a list of XiaoZhi C3 and S3 boards.
+
 Maybe — we've only run this on the AI Passport, so we can't promise. If your board has a mic, a
 speaker, ≥4 MB flash and a button, the audio path can work. The one thing only measuring can answer is
 memory. Check this first:

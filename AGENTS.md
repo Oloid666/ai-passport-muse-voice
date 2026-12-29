@@ -6,7 +6,8 @@ To install a ready-made firmware instead of changing it, follow `FLASH.md`.
 
 ## On another ESP32-C3 board
 
-If the person has a different C3 board (a XiaoZhi/小智 board, say), start by reading `OTHER-C3.md`: it is the
+To find out whether a board can run this at all, go through `CHECK-BOARD.md` first (read-only commands, and a list of XiaoZhi
+C3 and S3 boards). If the person has a different C3 board (a XiaoZhi/小智 board, say), then read `OTHER-C3.md`: it is the
 direction, with the memory budget, what is board-independent, and what to measure. Before any code, answer three things
 for their board: **can it run this** (mic, speaker, ≥4 MB flash, a button, and enough contiguous heap for a reply),
 **what's missing**, and **what you're not sure of** — then discuss the changes. Only the pins, button, screen and battery
