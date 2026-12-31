@@ -41,6 +41,7 @@
 | `CAN'T REACH MUSE`、`Open Muse app`、401、502 | [4](#4-連線) |
 | 有字沒聲音、聲音很慢 | [5](#5-聲音) |
 | 字變方框、聽成別國語言 | [6](#6-小問題) |
+| 都不像，不知道卡在哪 | [9，看紀錄](#9-看板子的紀錄) |
 | 「直接幫我弄好」 | [7](#7-交給你的-ai) |
 | 裝好了，想玩更多 | [8](#8-裝好了想玩更多) |
 
@@ -147,5 +148,32 @@
 - **接感測器、燈、按鈕**：看官方 [Hack and extend it](https://github.com/meta/muse-gadget-sdk/blob/main/esp32/README.md#hack-and-extend-it)。📄
 
 改之前先留一份現在能用的版本，改壞了才回得去。
+
+## 9. 看板子的紀錄
+
+板子一邊做事，一邊把過程寫成**紀錄（log）**，從 USB 傳到電腦。看不出卡在哪的時候，這個最有用。
+
+**怎麼打開（不用裝軟體）：** 📄 照官方程式寫的，我們還沒拿板子試過這條路。
+
+1. 板子接 USB，用電腦的 Chrome 或 Edge 打開官方[網頁燒錄](https://meta.github.io/muse-gadget-sdk/)，選你的型號。
+2. 按 **Connect & install**，選你的板子。這時只是連上，還沒開始裝。
+3. 選 **Logs & Console**。**不要按 Install。**
+4. 按 **Reset Device**，板子重開，紀錄從頭跑。再做一次出錯的動作，按 **Download Logs** 存檔。
+
+AI Passport 不在官方清單上，照 [FLASH.md](FLASH.md#2-your-sdk-token--填自己的金鑰) 用終端機開。✅
+
+**每行開頭的字母**：I 是一般訊息，W 是警告，E 是錯誤。**W 也要看**，Wi-Fi 連不上、金鑰被拒，官方程式都寫成 W。
+
+| 紀錄裡出現 | 意思 | 怎麼做 |
+|---|---|---|
+| `control WebSocket connected` | 連上 Muse 了 | 網路和金鑰沒問題，往別處找 |
+| `disconnected reason=201` | 找不到那個 Wi-Fi | 名稱對不對、是不是只有 5 GHz、會不會太遠 |
+| `disconnected reason=15`、`202`、`204` | 多半是 Wi-Fi 密碼錯；訊號很弱也會這樣 | 重貼密碼，板子拿近一點 |
+| `HTTP 401 auth failure` | 金鑰不被接受 | 看[第 4 節](#4-連線) |
+| `control WebSocket disconnected`，一直出現 | 跟 Muse 的連線一直斷 | 換手機熱點比較；沒有 PSRAM 的板子也可能是記憶體 |
+| `Guru Meditation Error` | 程式當掉了 | 從這行開始，後面整段複製給 AI |
+| 開機的那幾行一直重複 | 板子一直重開 | 換 USB 線和插孔，再確認韌體是不是給這塊板子的 |
+
+**貼給別人或 AI 之前，先自己看一遍。** 紀錄裡會有 Wi-Fi 名稱，也可能有你跟 Muse 的對話。金鑰和密碼看到就刪掉。
 
 <sub>社群專案屬於各自的作者。非官方，不是 Meta 做的，也沒有 Meta 背書。</sub>

@@ -38,6 +38,7 @@ Listen for the menu sounds. **If the menu makes sounds, the speaker is probably 
 | `CAN'T REACH MUSE`, `Open Muse app`, 401, 502 | [4](#4-connecting) |
 | Text but no voice, or the voice comes late | [5](#5-voice) |
 | Boxes instead of letters, wrong language | [6](#6-small-things) |
+| None of these, or no idea | [9, read the log](#9-read-the-boards-log) |
 | "Just fix it for me" | [7](#7-let-your-ai-do-it) |
 | It works, and I want more | [8](#8-it-works-what-next) |
 
@@ -145,5 +146,32 @@ From easy to hard. 📄 means it's from the official docs and we haven't tried i
 - **Add sensors, lights, buttons**: the official [Hack and extend it](https://github.com/meta/muse-gadget-sdk/blob/main/esp32/README.md#hack-and-extend-it). 📄
 
 Keep a copy of the version that works before you change anything, so you can go back.
+
+## 9. Read the board's log
+
+While it works, the board writes down what it does and sends it over USB. When you can't tell where it's stuck, this helps most.
+
+**Open it, nothing to install:** 📄 taken from the official page's code; we haven't tried this route with a board yet.
+
+1. Plug the board in, open the official [web flasher](https://meta.github.io/muse-gadget-sdk/) in Chrome or Edge on a computer, and pick your board.
+2. Press **Connect & install** and choose the board. This only connects; nothing is installed yet.
+3. Choose **Logs & Console**. **Don't press Install.**
+4. Press **Reset Device**: the board restarts and the log runs from the top. Do the thing that fails once more, then save it with **Download Logs**.
+
+The AI Passport isn't on the official list: use the terminal, as in [FLASH.md](FLASH.md#2-your-sdk-token--填自己的金鑰). ✅
+
+**The letter each line starts with**: I is information, W a warning, E an error. **Read the W lines too**: the official code logs a failed Wi-Fi join and a refused token as W.
+
+| In the log | It means | Do this |
+|---|---|---|
+| `control WebSocket connected` | it reached Muse | network and token are fine; look elsewhere |
+| `disconnected reason=201` | that Wi-Fi wasn't found | check the name, whether it's 5 GHz only, and the distance |
+| `disconnected reason=15`, `202`, `204` | most often a wrong Wi-Fi password; a very weak signal looks the same | paste the password again, move closer |
+| `HTTP 401 auth failure` | the token wasn't accepted | [section 4](#4-connecting) |
+| `control WebSocket disconnected`, again and again | the connection to Muse keeps dropping | compare with a phone's hotspot; without PSRAM it can also be memory |
+| `Guru Meditation Error` | the program crashed | copy everything from that line on for your AI |
+| the start-up lines, over and over | the board keeps restarting | try another cable and port, then check the firmware is for this board |
+
+**Read it through before you share it.** It has your Wi-Fi's name in it, and may have your conversation with Muse. Delete any token or password you see.
 
 <sub>Community projects belong to their authors. Unofficial; not made or endorsed by Meta.</sub>
