@@ -2,7 +2,7 @@
 
 **純新手向**：沒碰過電路板、沒寫過程式，從這頁開始就好。
 
-按住它說「明天早餐吃什麼好？」，放開，螢幕就跳出回答。
+按住它問一句話，放開，螢幕就跳出回答。
 
 不用焊接，也不用自己寫程式。這頁先講它怎麼運作，再帶你做一台。急著動手，直接跳到[五步](#動手做五步)。
 
@@ -154,15 +154,15 @@ https://github.com/Oloid666/ai-passport-muse-voice/blob/main/GUIDE.zh-TW.md
 
 ## 動手做，五步
 
-**要多少錢？** 板子大約 22 美元起。
+**要多少錢？** 板子大約 30 美元起。（22 美元的 StickS3 也行，但第一次安裝比較難。）
 
 **會不會弄壞？** 裝錯程式，通常重裝一次就好。動手前先備份，更安心。
 
-**它會出聲嗎？** 官方安裝頁裝好的，按住講話只回文字。想讓它念出來，等做好再玩。
+**它會出聲嗎？** 官方安裝頁裝好的，按住講話只回文字，而且先只有英文，因為裡面沒放中文字型。想看中文、想讓它念出來，等做好再玩。
 
 ### 1. 先別買，看看你能不能用 Muse
 
-手機裝 Muse App，跟它說句話。再用電腦打開[這頁](https://gadgets.muse.ai/settings/sdk-tokens)，建立一把**金鑰（token）**。它像密碼，讓 Muse 認得這台是你的，不要給別人，也不要貼給 AI。
+手機裝 Muse App，跟它說句話。再用電腦打開[這頁](https://gadgets.muse.ai/settings/sdk-tokens)，建立一把**金鑰（token）**。它像密碼，讓 Muse 認得這台是你的，不要給別人，也不要貼給 AI。做好先複製，存在只有你看得到的地方，第 3 步要用。
 
 ✔ App 會回你，金鑰也拿到了。有一樣不行就先別買，有些國家和帳號還不能用。
 
@@ -181,7 +181,7 @@ https://github.com/Oloid666/ai-passport-muse-voice/blob/main/GUIDE.zh-TW.md
 
 | 你想要 | 型號 | 大約 | 講話按哪裡 |
 |---|---|---|---|
-| 便宜、小小一台 | M5Stack StickS3 | 22 美元 | 正面的鍵 |
+| 便宜、小小一台（**第一次安裝比較難**：要先貼一段程式碼，電腦才找得到它。第一次玩，建議選另外兩塊） | M5Stack StickS3 | 22 美元 | 正面的鍵 |
 | 圓的、可以觸控 | Waveshare ESP32-S3-Touch-AMOLED-1.75 | 30 美元 | 右側下面的小鍵（BOOT） |
 | 螢幕大、放桌上 | Espressif ESP32-S3-BOX-3 | 50 美元 | BOOT 鍵 |
 
@@ -191,13 +191,20 @@ https://github.com/Oloid666/ai-passport-muse-voice/blob/main/GUIDE.zh-TW.md
 
 ### 3. 把 Muse 裝進去
 
-用電腦的 Chrome 或 Edge 打開[官方安裝頁](https://meta.github.io/muse-gadget-sdk/)，插上板子，選型號，勾 **Back up flash before installing**（先備份），照畫面按。最後把第 1 步的金鑰送進去。
+用電腦的 Chrome 或 Edge 打開[官方安裝頁](https://meta.github.io/muse-gadget-sdk/)（英文），插上板子：
+
+1. 貼上第 1 步的金鑰，選型號。
+2. 勾 **Back up flash before installing**（先備份），按 **Choose folder** 選一個不會同步到雲端的資料夾。
+3. 按 **Connect & install**，在跳出來的視窗選你的板子。視窗是空的，先換一條 USB 線；還是沒有，按住 BOOT 再插 USB（StickS3 不適用）。
+4. 問要不要 **Erase**（清除）時，確定備份好了再答應。
+
+備份要幾分鐘，出現 **Done** 之前不要拔線。金鑰它會自己送進板子。
 
 ✔ 板子自己重開，螢幕出現設定畫面。
 
 ### 4. 用手機跟它配對
 
-在 Muse App 打開 **Settings › Devices › Developer mode** 裡的 **Allow community devices**，回到 Devices 按右上角 **+**，選 `MuseGadget-` 開頭的那個，再照板子螢幕做。
+在 Muse App 打開 **Settings › Devices › Developer mode** 裡的 **Allow community devices**，回到 Devices 按右上角 **+**，選 `MuseGadget-` 開頭的那個，再照板子螢幕做。板子會等你按鍵，60 秒沒按就要重來。
 
 Wi-Fi 選 2.4 GHz 的，原因前面講過。家裡有兩個名字的話，通常是沒寫 5G 的那個。
 
@@ -205,9 +212,9 @@ Wi-Fi 選 2.4 GHz 的，原因前面講過。家裡有兩個名字的話，通�
 
 ### 5. 說第一句話
 
-按住講話的鍵，說「你好」，放開。
+按住講話的鍵，說「Hello」，放開。先用英文試，現在說中文，回答會變成方框。
 
-✔ 螢幕出現回答。它是你的了。剛才那句話，已經變成數字去網路上走了一趟。
+✔ 螢幕出現英文回答。它是你的了。想看中文，要自己編譯一次，看[排錯指南第 6 節](GUIDE.zh-TW.md#6-小問題)。剛才那句話，已經變成數字去網路上走了一趟。
 
 ## 卡住了？
 

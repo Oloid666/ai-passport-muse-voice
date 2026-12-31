@@ -20,9 +20,9 @@ Still nothing? If your Wi-Fi wants a web page login (hotel, office), try your ph
 
 ### Text, but no voice
 
-Listen for the menu sounds. **If the menu makes sounds, the speaker is probably fine**: the official SDK's hold-to-talk replies are text, and the voice is left for you to add. How: [section 5](#5-voice).
+The official SDK's hold-to-talk replies are text only, so **silence is normal**, not a fault. To test the speaker on a board with touch settings: Settings, Developer, **Test tone**. The voice is left for you to add. How: [section 5](#5-voice).
 
-**No menu sounds either?** Check volume and mute, then whether the firmware is for exactly your board. One letter off is a different board.
+**No Test tone either?** Check volume and mute, then whether the firmware is for exactly your board. One letter off is a different board.
 
 ---
 
@@ -79,15 +79,16 @@ In this order; most people stop at one of the first three.
 
 | What you see | What it usually is | Do this |
 |---|---|---|
-| `Open Muse app`, or status **502** after a long rest | your Muse is asleep | say something to it in the Muse app, then wait. ✅ Someone else's came back by itself after about 10 minutes 📄 [#990](https://github.com/meta/muse-gadget-sdk/issues/990) |
-| **401**, "token rejected" | the token is wrong, deleted or not accepted | make a new one and send it again. If the board has its own "Device token" setting, leave it empty 📄 |
+| `Open Muse app` | usually not paired yet | finish [section 3](#3-pairing); if it was paired, say something in the Muse app 📄 |
+| `Can't reach Muse`, or status **502** after a long rest | your Muse may be asleep | say something to it in the Muse app, then wait. ✅ Someone else's came back by itself after about 10 minutes 📄 [#990](https://github.com/meta/muse-gadget-sdk/issues/990) |
+| **401**, "token rejected" | the token is wrong, deleted or not accepted | make a new one, send it, **then pair again** (on most boards hold the button for 5 seconds to clear the old pairing, then add it in the Muse app). If the board has its own "Device token" setting, leave it empty 📄 |
 | Paired, but never reaches Muse | Wi-Fi that wants a web page login (hotel, office) | use a phone's hotspot ✅ |
 | `Can't reach Muse's server` at once, with Wi-Fi fine | often memory: no free block big enough | update the SDK; look at the *largest* free block in the log, not the total 📄 [#351](https://github.com/meta/muse-gadget-sdk/issues/351), [#384](https://github.com/meta/muse-gadget-sdk/issues/384) |
 | `CAN'T KEEP UP` | the recording goes up slower than you talk; without PSRAM, also memory | say it again, try another network ✅; on a C3 see [OTHER-C3.md](OTHER-C3.md) |
 
 ## 5. Voice
 
-**Text, but no voice.** If the menu sounds play, your speaker is probably fine. The official SDK's hold-to-talk replies are text; the voice is left for you to add. ✅ If there's no sound at all, not even from the menu: check volume and mute, then whether the firmware is for exactly your board.
+**Text, but no voice.** The official SDK's hold-to-talk replies are text; the voice is left for you to add. ✅ If Test tone in the settings is silent too: check volume and mute, then whether the firmware is for exactly your board.
 
 **The voice comes late.** Usually the whole reply is made or downloaded before the first sound. Two changes help: send one sentence at a time, and play while the rest arrives.
 
@@ -106,7 +107,7 @@ The numbers are each author's own, measured in different ways: don't rank them. 
 - **Boxes instead of Chinese, Japanese or Korean**: the font isn't in the firmware. Building the official SDK, use `MUSE_CJK=1`. ✅ (This project's own firmware has no Korean yet.)
 - **It hears another language**: reported for Vietnamese, still open. 📄 [#164](https://github.com/meta/muse-gadget-sdk/issues/164)
 - **It turns off while you talk, or the screen goes dark mid-reply**: both were fixed in the SDK; update. 📄 [#277](https://github.com/meta/muse-gadget-sdk/issues/277), [#281](https://github.com/meta/muse-gadget-sdk/issues/281)
-- **Keep to yourself**: tokens, API keys, flash backups, and any firmware file with a key built in. Leaked one? Delete it on the website and make a new one.
+- **Keep to yourself**: tokens, API keys, flash backups, and any firmware file with a key built in. Leaked one? Delete it on the website, make a new one, and pair again.
 - **Selling it?** Read the [Gadget SDK Terms](https://gadgets.muse.ai/sdk-terms) first; this project is for personal, non-commercial use.
 
 ## 7. Let your AI do it
