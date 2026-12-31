@@ -10,6 +10,7 @@ This adds one thing: the reply **spoken aloud, in Muse's own voice**. No compute
 - **FoloToy AI Passport** — flash a ready-made build and talk to Muse. Start at [FLASH.md](FLASH.md).
 - **Another ESP32-C3 board** — how it fits and where the limits are, for you and your AI. See [OTHER-C3.md](OTHER-C3.md). We've only run this on the AI Passport, and we don't support boards one by one.
 - **Not sure about yours, or it's an ESP32-S3 XiaoZhi (小智)?** — a five-minute, read-only check: [CHECK-BOARD.md](CHECK-BOARD.md).
+- **Complete beginner, nothing bought yet?** — [START.md](START.md): five steps, no code.
 - **Stuck? No voice, `CAN'T REACH MUSE`, pairing fails** (any ESP32, S3 included) — [GUIDE.md](GUIDE.md), or hand that page to your AI.
 
 ![Two drawings side by side. Left: an ocean labelled ESP32-S3 plus external RAM, 8,630 KB, an estimate, about 22 times this card. Right: a bathtub filled to the brim, labelled ESP32-C3, no PSRAM, 385 KB. Meta's official firmware of December 16 takes 380 KB of it and leaves 5 KB, not enough to talk.](images/ocean-bathtub-en.png)

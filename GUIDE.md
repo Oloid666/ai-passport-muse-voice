@@ -2,6 +2,8 @@
 
 **English** · [繁體中文](GUIDE.zh-TW.md)
 
+**First time? [Start here: a page for complete beginners](START.md).**
+
 Can't flash, can't pair, can't connect, no voice, slow voice. Handing it to an AI? See [where AIs go wrong](#7-let-your-ai-do-it) first; there is a text to paste, and it can answer in your language.
 
 ## Check these three first
