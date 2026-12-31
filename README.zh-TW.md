@@ -10,7 +10,7 @@
 - **FoloToy AI Passport**：燒現成韌體就能跟 Muse 講話，從 [FLASH.md](FLASH.md) 開始。
 - **其他 ESP32-C3 板子**：怎麼放得下、極限在哪，給你和你的 AI 看。看 [OTHER-C3.md](OTHER-C3.md)（目前只在 AI Passport 實測過，不逐塊支援）。
 - **不確定自己的板子行不行，或是 ESP32-S3 的小智**：五分鐘排查，只讀、不會改到板子，看 [CHECK-BOARD.md](CHECK-BOARD.md#中文)。
-- **第一次玩，什麼都還沒買**：看 [START.zh-TW.md](START.zh-TW.md)，五步，不用寫程式。
+- **純新手向（第一次玩，什麼都還沒買）**：看 [START.zh-TW.md](START.zh-TW.md)，五步，不用寫程式。
 - **卡住了？沒聲音、`CAN'T REACH MUSE`、配對不了**（各種 ESP32，S3 也適用）：看 [GUIDE.zh-TW.md](GUIDE.zh-TW.md)，或整頁丟給你的 AI。
 
 ![兩張圖並排。左邊是大海，寫著 ESP32-S3 加外接記憶體，8,630 KB，推估，大約是這張卡的 22 倍。右邊是水滿到邊的浴缸，寫著 ESP32-C3，沒有 PSRAM，385 KB。12 月 16 日的官方韌體用掉 380 KB，只剩 5 KB，不夠它開口講話。](images/ocean-bathtub-zh.png)
