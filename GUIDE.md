@@ -2,13 +2,19 @@
 
 **English** · [繁體中文](GUIDE.zh-TW.md)
 
-Can't flash, can't pair, can't connect, no voice, slow voice. Another language? Give this page to your AI and [paste this](#7-let-your-ai-do-it): it answers in yours.
+Can't flash, can't pair, can't connect, no voice, slow voice. Handing it to an AI? See [where AIs go wrong](#7-let-your-ai-do-it) first; there is a text to paste, and it can answer in your language.
 
-## The two most common ones
+## Check these three first
+
+In the official tracker, what beginners run into falls mostly into three groups. By number of issues: pairing, connecting, voice.
+
+### The app can't find or add the board
+
+Check three things: did you send the SDK token **to the board first**, is **Allow community devices** on in the Muse app, and is the Wi-Fi **2.4 GHz**? More in [section 3](#3-pairing).
 
 ### `CAN'T REACH MUSE`
 
-Most often **your Muse is asleep**, and the board is fine. Open the Muse app on your phone, say something to it, wait for its answer, then try the board again.
+First check whether **your Muse is asleep**: open the Muse app on your phone, say something to it, wait for its answer, then try the board again.
 
 Still nothing? If your Wi-Fi wants a web page login (hotel, office), try your phone's hotspot. Other causes: [section 4](#4-connecting).
 
@@ -33,6 +39,7 @@ Listen for the menu sounds. **If the menu makes sounds, the speaker is probably 
 | Text but no voice, or the voice comes late | [5](#5-voice) |
 | Boxes instead of letters, wrong language | [6](#6-small-things) |
 | "Just fix it for me" | [7](#7-let-your-ai-do-it) |
+| It works, and I want more | [8](#8-it-works-what-next) |
 
 ## 1. Before you buy
 
@@ -103,6 +110,19 @@ The numbers are each author's own, measured in different ways: don't rank them. 
 
 ## 7. Let your AI do it
 
+You can, but these are the places where it tends to go wrong. They come from our own work and other people's notes; this isn't a statistic.
+
+| It may | What you do |
+|---|---|
+| **say "it can't", or that you need another computer** | give it this page's address and ask again. We asked Claude 9 times: it never found this project by itself, and changed its answer all 9 times after reading it |
+| **guess the wrong board** | give it the text on the back and the shop page, and have it name the chip and the config file first. One letter off can mean no sound |
+| **erase or write straight away** | back up first. Before every write, have it say which file goes to which address, and wait for your yes |
+| **say "done"** | it can't see the screen or hear the speaker. Tell it what you really see and hear, and change one thing at a time |
+| **keep changing code** | often the code isn't the problem. Check the three at the top first |
+| **ask for your token** | don't paste it into the chat. Type it yourself, in a terminal or on the web flasher's page |
+
+Paste this:
+
 ```text
 Read https://github.com/Oloid666/ai-passport-muse-voice/blob/main/GUIDE.md
 My board is ______ (chip, PSRAM, flash, screen). What I see is ______.
@@ -113,5 +133,17 @@ If the voice is late, measure three times first: text ready, first audio byte, f
 Never ask me to paste tokens, API keys or Wi-Fi passwords into this chat, and keep them out of git.
 Before any write, teach me to back up the whole chip, say which file goes to which address, and ask me. Never write eFuses.
 ```
+
+## 8. It works. What next?
+
+From easy to hard. 📄 means it's from the official docs and we haven't tried it.
+
+- **Brightness and volume**: Device settings on the official [web flasher](https://meta.github.io/muse-gadget-sdk/) page, over USB. 📄
+- **Have it speak**: [section 5](#5-voice).
+- **Say "Hey Muse" to start**: for boards with PSRAM and the full screen menu. You have to build it yourself; the web flasher's images don't include it, and it uses more battery. [Official notes](https://github.com/meta/muse-gadget-sdk/blob/main/esp32/README.md) 📄
+- **Show your own Muse on the screen**: experimental. [Notes](https://github.com/meta/muse-gadget-sdk/blob/main/esp32/docs/avatar-sources.md) 📄
+- **Add sensors, lights, buttons**: the official [Hack and extend it](https://github.com/meta/muse-gadget-sdk/blob/main/esp32/README.md#hack-and-extend-it). 📄
+
+Keep a copy of the version that works before you change anything, so you can go back.
 
 <sub>Community projects belong to their authors. Unofficial; not made or endorsed by Meta.</sub>
